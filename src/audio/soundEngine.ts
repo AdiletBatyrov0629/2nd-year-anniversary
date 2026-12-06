@@ -4,6 +4,16 @@ const SFX_KEYS = [
   'coin-flip',
   'tnt',
   'meow',
+  'murr_gromche',
+  'murr_tiho',
+  'onigiri',
+  'fish',
+  'jelly',
+  'bird1',
+  'bird2',
+  'duck',
+  'eat',
+  'burp',
   'chest',
   'boing',
   'splash',
@@ -13,12 +23,22 @@ const SFX_KEYS = [
 ] as const;
 
 export type SfxKey = typeof SFX_KEYS[number];
-export type SoundKind = 'tap' | 'catch' | 'kick' | 'alert' | 'flip' | 'land' | 'party' | 'tnt' | 'firework';
+export type SoundKind = 'tap' | 'catch' | 'kick' | 'alert' | 'flip' | 'land' | 'party' | 'tnt' | 'firework' | 'eat' | 'burp';
 
 const COOLDOWN_MS: Record<SfxKey, number> = {
   'ui-click': 65,
   'pop': 65,
   'meow': 110,
+  'murr_gromche': 120,
+  'murr_tiho': 150,
+  'onigiri': 110,
+  'fish': 110,
+  'jelly': 110,
+  'bird1': 110,
+  'bird2': 110,
+  'duck': 110,
+  'eat': 95,
+  'burp': 140,
   'boing': 110,
   'splash': 110,
   'chest': 110,
@@ -28,13 +48,13 @@ const COOLDOWN_MS: Record<SfxKey, number> = {
 };
 
 const CREATURE_RATE: Record<string, number> = {
-  catA: .95,
-  catB: 1.07,
-  rice: 1.22,
-  octopus: 1.10,
-  bird: 1.24,
-  duck: .86,
-  fish: 1.05,
+  catA: 1.0,
+  catB: 1.12,
+  rice: 1.0,
+  octopus: 1.0,
+  bird: 1.0,
+  duck: 1.0,
+  fish: 1.0,
   boss: .94,
   sweet: 1.08,
   chocolate: .80,
@@ -46,6 +66,7 @@ const MAX_PER_KEY = 2;
 const MAX_TOTAL_VOICES = 6;
 const STEAL_FADE_SEC = .025;
 const MUTE_FADE_SEC = .22;
+const PURR_FADE_SEC = .25;
 const BLIP_COOLDOWN_MS = 55;
 
 type ActiveVoice = {
@@ -64,6 +85,8 @@ export class SoundEngine {
   private sfxBus?: GainNode;
   private blipFilter?: BiquadFilterNode;
   private drone?: { output: GainNode; sources: OscillatorNode[] };
+  private purrLoop?: { source: AudioBufferSourceNode; gain: GainNode };
+  private purrWanted = false;
 
   private readonly buffers = new Map<SfxKey, AudioBuffer>();
   private readonly lastPlayed = new Map<SfxKey, number>();
@@ -76,6 +99,7 @@ export class SoundEngine {
   get bgmInput() { return this.bgmBus; }
   get state(): AudioContextState | 'uninitialized' { return this.context?.state ?? 'uninitialized'; }
   get loadedCount() { return this.buffers.size; }
+  get totalSfxCount() { return SFX_KEYS.length; }
   get activeVoiceCount() { return this.voices.length; }
 
   unlock() {
@@ -135,7 +159,10 @@ export class SoundEngine {
           return res.arrayBuffer();
         })
         .then(buf => ctx.decodeAudioData(buf))
-        .then(decoded => { this.buffers.set(key, decoded); })
+        .then(decoded => {
+          this.buffers.set(key, decoded);
+          if (key === 'murr_tiho' && this.purrWanted && !this.purrLoop) this.startPurrLoop();
+        })
         .catch(err => console.warn(`[audio] failed to load sfx "${key}":`, err));
     }
   }
@@ -183,13 +210,11 @@ export class SoundEngine {
     const buffer = this.buffers.get(key);
     if (!buffer) return;
 
-    // Anti-spam per-sound cooldown
     const nowMs = performance.now();
     const last = this.lastPlayed.get(key) ?? -Infinity;
     if (nowMs - last < COOLDOWN_MS[key]) return;
     this.lastPlayed.set(key, nowMs);
 
-    // Smooth voice stealing when per-key or global polyphony limit is reached
     const sameKey = this.voices.filter(v => v.key === key && !v.stopping);
     if (sameKey.length >= MAX_PER_KEY) this.stealVoice(sameKey[0]);
     if (this.voices.length >= MAX_TOTAL_VOICES) this.stealVoice(this.voices[0]);
@@ -197,7 +222,6 @@ export class SoundEngine {
     const now = ctx.currentTime;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    // Natural pitch variation (0.95..1.06) and subtle volume variation (+/- 8%)
     const rateJitter = .95 + Math.random() * .11;
     const volJitter = .92 + Math.random() * .16;
     source.playbackRate.setValueAtTime(Math.max(.55, Math.min(1.65, baseRate * rateJitter)), now);
@@ -219,6 +243,46 @@ export class SoundEngine {
     source.start(now);
   }
 
+  private startPurrLoop() {
+    const ctx = this.context;
+    const buffer = this.buffers.get('murr_tiho');
+    if (!ctx || !this.sfxBus || !buffer || this.purrLoop) return;
+    const now = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, now);
+    gain.gain.linearRampToValueAtTime(.55, now + PURR_FADE_SEC);
+    source.connect(gain).connect(this.sfxBus);
+    source.start(now);
+    this.purrLoop = { source, gain };
+  }
+
+  setPurr(on: boolean) {
+    this.purrWanted = on;
+    if (on) {
+      this.ensureRunning();
+      if (!this.muted) this.startPurrLoop();
+      return;
+    }
+    if (this.purrLoop && this.context) {
+      const { source, gain } = this.purrLoop;
+      this.purrLoop = undefined;
+      const now = this.context.currentTime;
+      const cur = Math.max(.0001, gain.gain.value);
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(cur, now);
+      gain.gain.linearRampToValueAtTime(.0001, now + PURR_FADE_SEC);
+      source.onended = () => gain.disconnect();
+      try {
+        source.stop(now + PURR_FADE_SEC + .03);
+      } catch {
+        // already stopped
+      }
+    }
+  }
+
   blip(voice: number, index: number) {
     this.ensureRunning();
     const ctx = this.context;
@@ -234,7 +298,6 @@ export class SoundEngine {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(freq, now);
 
-    // Ultra-soft envelope: 6ms attack, 28ms release
     gain.gain.setValueAtTime(.0001, now);
     gain.gain.linearRampToValueAtTime(.032, now + .006);
     gain.gain.exponentialRampToValueAtTime(.0001, now + .034);
@@ -257,6 +320,8 @@ export class SoundEngine {
       case 'party': this.trigger('firework', .78, 1.04); break;
       case 'firework': this.trigger('firework', .72, 1.0); break;
       case 'tnt': this.trigger('tnt', .80, 1.0); break;
+      case 'eat': this.trigger('eat', .78, 1.0); break;
+      case 'burp': this.trigger('burp', .80, 1.0); break;
     }
   }
 
@@ -277,20 +342,39 @@ export class SoundEngine {
       else this.trigger('pop', .42, .78);
       return;
     }
-    const baseRate = (CREATURE_RATE[id] ?? 1) * (action === 'grab' ? 1.07 : 1);
-    if (id === 'catA' || id === 'catB' || id === 'rice') {
-      this.trigger('meow', .68, baseRate);
-      return;
+    const lift = action === 'grab' ? 1.06 : 1;
+    const baseRate = (CREATURE_RATE[id] ?? 1) * lift;
+    switch (id) {
+      case 'catA':
+        this.trigger(Math.random() < .5 ? 'meow' : 'murr_gromche', .74, baseRate);
+        return;
+      case 'catB':
+        this.trigger('meow', .68, baseRate);
+        return;
+      case 'rice':
+        this.trigger('onigiri', .72, baseRate);
+        return;
+      case 'fish':
+        this.trigger('fish', .72, baseRate);
+        return;
+      case 'octopus':
+        this.trigger('jelly', .72, baseRate);
+        return;
+      case 'bird':
+        this.trigger(Math.random() < .5 ? 'bird1' : 'bird2', .72, baseRate);
+        return;
+      case 'duck':
+        this.trigger('duck', .72, baseRate);
+        return;
+      case 'boss':
+      case 'sweet':
+      case 'chocolate':
+      case 'chocolateB':
+        this.trigger(action === 'grab' ? 'boing' : 'pop', .66, baseRate);
+        return;
+      default:
+        if (action === 'tap') this.trigger('ui-click', .54, 1.0);
     }
-    if (id === 'fish') {
-      this.trigger('splash', .56, baseRate);
-      return;
-    }
-    if (CREATURE_RATE[id]) {
-      this.trigger(action === 'grab' ? 'boing' : 'pop', .66, baseRate);
-      return;
-    }
-    if (action === 'tap') this.trigger('ui-click', .54, 1.0);
   }
 
   tension(on: boolean) {
@@ -333,6 +417,6 @@ export class SoundEngine {
   }
 
   update() {
-    // Procedural white-noise campfire crackle removed for a clean, hiss-free soundscape.
+    // Clean, hiss-free soundscape.
   }
 }

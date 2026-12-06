@@ -244,7 +244,8 @@ export class World {
   onMotion?:(id:Anchor,event:MotionEvent)=>void;
   onDrop?:(id:Anchor,x:number,z:number)=>boolean;
   canGrab?:()=>boolean;
-  onFinaleSound?:(kind:'tap'|'catch'|'kick'|'alert'|'land'|'party'|'tnt'|'firework')=>void;
+  onFinaleSound?:(kind:'tap'|'catch'|'kick'|'alert'|'land'|'party'|'tnt'|'firework'|'eat'|'burp')=>void;
+  onWaterTap?: () => void;
 
   constructor(private readonly mount: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
@@ -323,7 +324,10 @@ export class World {
       this.point.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);
       this.pick.setFromCamera(this.point,this.camera);
       const hits=this.pick.intersectObject(this.pond.mesh,false);
-      if(hits.length) this.splashPond(hits[0].point.x,hits[0].point.z,1.0);
+      if(hits.length) {
+        this.splashPond(hits[0].point.x,hits[0].point.z,1.0);
+        this.onWaterTap?.();
+      }
     },{passive:true});
   }
 

@@ -8,6 +8,11 @@ export const playlist: Record<Station, readonly Track[]> = {
     { title: 'Welcome to Snaxburg', artist: 'Seth Parker', file: 'welcome-to-snaxburg.mp3' },
   ],
   radio: [
+    { title: 'Abracadabra', artist: 'Lady Gaga', file: 'abracadabra.mp3' },
+    { title: 'Poker Face', artist: 'Lady Gaga', file: 'poker-face.mp3' },
+    { title: 'MEOW', artist: 'MEOVV', file: 'meovv.mp3' },
+    { title: 'Fukkireta', artist: 'Kasane Teto', file: 'fukkireta.mp3' },
+    { title: 'Shut Me Up', artist: 'MSI', file: 'shut-me-up.mp3' },
     { title: 'A CYBER’S WORLD?', artist: 'Toby Fox', file: 'cybers-world.mp3' },
   ],
 };

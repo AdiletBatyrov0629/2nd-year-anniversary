@@ -217,8 +217,10 @@ export function createPicnic(root: HTMLElement) {
   world.canGrab = ready;
   world.onInteract = () => music.close();
   world.onOrbit = () => { hud.gesture.hidden = true; lastInput = world.time; };
+  world.onWaterTap = () => audio.splash();
   world.onMotion = (id, event) => {
     lastInput = world.time;
+    if (id === 'catA') audio.setPurr(event === 'grab');
     if (event === 'void' && isInvader(id) && invaderClocks.has(id)) kick(id);
     else if (event === 'splash') audio.splash();
     else audio.creature(id, event);
