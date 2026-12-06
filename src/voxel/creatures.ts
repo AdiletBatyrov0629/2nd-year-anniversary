@@ -1,7 +1,7 @@
 import { Box3, Group, Vector3 } from 'three';
 import { Voxels } from './mesher';
 import { palette as p } from '../config/palette';
-import { anchors, UNIT, type Anchor } from './island';
+import { anchors, makeLanternPost, UNIT, type Anchor } from './island';
 
 const cream = p.cream, dark = '#211a25';
 const unit = .105;
@@ -15,8 +15,7 @@ function cat(v: Voxels, coat: string, stripe: string, boss: boolean) {
   v.box(-3,10,2,2,3,2,coat).box(2,10,2,2,3,2,coat).box(-3,10,4,1,2,1,'#d9908a').box(3,10,4,1,2,1,'#d9908a');
   v.box(3,3,-6,2,2,3,coat).box(3,5,-6,2,4,2,coat).box(1,8,-5,4,2,2,stripe);
   for (const z of [-3,-1,1]) v.box(-2,8,z,4,1,1,stripe);
-  v.box(-2,5,6,5,2,1,cream).box(0,7,6,1,1,1,'#e28e9b');
-  for (const x of [-4,3]) for (const y of [5,6]) v.box(x,y,6,2,1,1,'#a9898e');
+  v.box(0,7,6,1,1,1,'#e896a4');
   if (boss) {
     v.box(-4,2,-5,9,5,1,'#252033').box(-5,2,-3,1,5,7,'#33273f').box(5,2,-3,1,5,7,'#33273f');
     v.box(-2,10,3,5,1,2,p.ochre).box(-2,11,4,1,2,1,p.gold).box(0,11,4,1,3,1,p.gold).box(2,11,4,1,2,1,p.gold).box(0,11,2,2,1,1,p.moss);
@@ -101,10 +100,14 @@ export function makeActor(id: Anchor): Actor {
       v.box(-5,0,-3,11,3,7,'#526645').box(-3,2,-4,8,3,9,'#728154').box(-2,5,-2,5,1,5,'#83905a')
         .box(-4,3,3,1,1,1,p.ochre).box(3,4,2,1,1,1,p.gold);
       break;
-    case 'lantern':
-      v.box(0,3,0,2,3,2,p.gold).box(-1,6,-1,4,1,4,'#836340');
-      origin.y += .75;
-      break;
+    case 'lantern': {
+      const { group } = makeLanternPost(-1);
+      root.add(group);
+      origin.set(5*UNIT,.5*UNIT,6*UNIT);
+      root.position.copy(origin);
+      root.userData.actor = id;
+      return {root,origin,footOffset:0,radius:.24};
+    }
     case 'wispA': case 'wispB':
       v.box(-1,2,-1,3,3,3,p.mint).box(0,1,0,1,1,1,'#5eaf97').box(0,5,0,1,1,1,'#dbfae5');
       break;

@@ -5,7 +5,7 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { story } from '../content/story';
 import { palette as p } from '../config/palette';
-import { anchors, buildIsland, UNIT, type Anchor } from './island';
+import { anchors, buildIsland, lanternCoreWorldPositions, UNIT, type Anchor } from './island';
 import { cherry } from './homage';
 import { bindGrab } from './grab';
 import { Motion, movable, invaders, type Invader, type MotionEvent } from './motion';
@@ -101,8 +101,8 @@ export class World {
     this.hot.position.set(0,1,0);
     this.stage.add(this.hot);
     this.lights[0].position.set(0,.96,0);
-    this.lights[1].position.set(-2.28,2.0,-1.9);
-    this.lights[2].position.set(2.29,2.0,2.28);
+    this.lights[1].position.copy(lanternCoreWorldPositions[0]);
+    this.lights[2].position.copy(lanternCoreWorldPositions[1]);
     this.stage.add(...this.lights);
 
     for (const id of cast) {
@@ -361,6 +361,11 @@ export class World {
       this.finale.rotation.y=Math.atan2(this.camera.position.x,this.camera.position.z);
       this.finale.position.y=1.5+Math.sin(t*2)*.06*scale;
     }
+    this.terrain.signSparkles.forEach((sp,idx)=>{
+      const pulse=.5+.5*Math.sin(t*3.2+idx*2.1);
+      (sp.material as {opacity:number}).opacity=.35+.65*pulse;
+      sp.scale.setScalar(.75+.45*pulse);
+    });
     this.particles.update(dt);
   }
 }
