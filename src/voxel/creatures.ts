@@ -96,18 +96,57 @@ export function makeActor(id: Anchor): Actor {
       eye(v,-2,10,6); eye(v,2,10,6);
       break;
     }
-    case 'chocolate': case 'chocolateB': case 'sweet':
-      v.box(-3,0,-2,7,7,4,p.chocolate).box(-3,0,2,7,2,1,'#9a748a');
-      for (const x of [-3,0,2]) for (const y of [3,6]) v.box(x,y,2,2,1,1,'#805039');
-      eye(v,-2,4,2); eye(v,2,4,2);
-      if(id==='sweet') {
-        v.box(-3,3,2,2,1,1,'#C98688').box(2,3,2,2,1,1,'#C98688').box(0,3,2,1,1,1,dark);
-        v.box(-2,10,0,2,1,1,'#D68BA6').box(1,10,0,2,1,1,'#D68BA6')
-          .box(-2,9,0,5,1,1,'#D68BA6').box(-1,8,0,3,1,1,'#D68BA6').box(0,7,0,1,1,1,'#D68BA6');
+    case 'chocolate': case 'chocolateB': case 'sweet': {
+      const sweet = id === 'sweet';
+      const groove = '#3B1E12', milk = '#6B3A24', bevel = '#8C5236', sideMilk = '#582E1C';
+      const wrap = sweet ? '#D87A96' : '#B5334F';
+      const wrapTrim = sweet ? '#B85E7A' : '#8E243C';
+      const band = sweet ? '#FFF0C2' : '#F0C45A';
+      // Lower paper wrapper (y = 0..2) wrapping all 4 sides + gold accent band
+      v.box(-3, 0, -2, 7, 1, 5, wrapTrim)
+        .box(-3, 1, -2, 7, 2, 5, wrap)
+        .box(-3, 1, 2, 7, 1, 1, band)
+        .box(-3, 1, -2, 7, 1, 1, band);
+      // Torn jagged silver foil rim (y = 3 full band + y = 4 peaks on all sides)
+      v.box(-3, 3, -2, 7, 1, 5, '#E4E2EC');
+      for (const x of [-3, -1, 1, 3]) {
+        v.box(x, 4, 2, 1, 1, 1, '#F4F3FA').box(x, 4, -2, 1, 1, 1, '#C8C4D6');
+      }
+      v.box(-3, 4, 0, 1, 1, 1, '#D6D3E3').box(3, 4, 0, 1, 1, 1, '#D6D3E3');
+      // Core recessed dark-cocoa bar (y = 4..9, 7x6x3) + side chocolate segments
+      v.box(-3, 4, -1, 7, 6, 3, groove)
+        .box(-3, 5, -1, 1, 2, 3, sideMilk).box(3, 5, -1, 1, 2, 3, sideMilk)
+        .box(-3, 8, -1, 1, 2, 3, sideMilk).box(3, 8, -1, 1, 2, 3, sideMilk);
+      // Raised 2x2 molded milk-chocolate squares on front (z = 2) & back (z = -2)
+      for (const z of [-2, 2]) {
+        for (const x of [-3, 1]) {
+          for (const y of [5, 8]) {
+            v.box(x, y, z, 3, 2, 1, milk);
+            if (z === -2 || y === 8) v.box(x, y + 1, z, 2, 1, 1, bevel);
+          }
+        }
+      }
+      // Subtle top chocolate ridges
+      v.box(-3, 10, 0, 3, 1, 1, milk).box(1, 10, 0, 3, 1, 1, milk);
+      // High-contrast expressive face on front (z = 2)
+      const sclera = '#FFF9F2';
+      v.box(-3, 6, 2, 1, 1, 1, sclera).box(3, 6, 2, 1, 1, 1, sclera);
+      eye(v, -2, 6, 2); eye(v, 2, 6, 2);
+      if (sweet) {
+        v.box(-3, 5, 2, 1, 1, 1, '#F29BAE').box(3, 5, 2, 1, 1, 1, '#F29BAE')
+          .box(0, 5, 2, 1, 1, 1, dark);
+        // Floating pastel pink pixel heart cleanly above the bar (y = 12..15)
+        v.box(-2, 15, 0, 2, 1, 1, '#E98CAE').box(1, 15, 0, 2, 1, 1, '#E98CAE')
+          .box(-2, 14, 0, 5, 1, 1, '#E98CAE').box(-1, 13, 0, 3, 1, 1, '#E98CAE')
+          .box(0, 12, 0, 1, 1, 1, '#E98CAE');
       } else {
-        v.box(-3,5,2,2,1,1,p.red).box(2,5,2,2,1,1,p.red).box(-1,3,2,3,1,1,dark);
+        // Furious slanted brows + grumpy mouth
+        v.box(-3, 8, 2, 1, 1, 1, p.red).box(-2, 7, 2, 2, 1, 1, p.red)
+          .box(3, 8, 2, 1, 1, 1, p.red).box(1, 7, 2, 2, 1, 1, p.red)
+          .box(-1, 5, 2, 3, 1, 1, dark);
       }
       break;
+    }
     case 'chest':
       v.box(-2,-2,-2,5,4,5,p.woodShade).box(-2,0,-2,5,1,5,p.wood).box(0,1,3,1,1,1,p.gold);
       lid=new Group();

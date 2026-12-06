@@ -44,6 +44,12 @@ export function createPicnic(root: HTMLElement) {
   const lucky = hud.coin.querySelector<HTMLButtonElement>('[data-lucky]')!;
   const accept = hud.coin.querySelector<HTMLButtonElement>('[data-accept]')!;
   const say = (copy: string, name: string = s.author.world, voice = 0) => hud.say(name, copy, voice);
+  const lineCursor = new Map<string, number>();
+  const nextLine = (key: string, lines: readonly string[]) => {
+    const idx = lineCursor.get(key) ?? 0;
+    lineCursor.set(key, (idx + 1) % lines.length);
+    return lines[idx];
+  };
   const buzz = (ms: number) => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.(ms); };
   const coin = new CoinFlip(audio, copy => {
     status.textContent = copy;
@@ -83,7 +89,7 @@ export function createPicnic(root: HTMLElement) {
     if (!started) return;
     lastInput = world.time;
     if (collected.has(id)) {
-      say(s.snacks[id].picnic, s.snacks[id].name);
+      say(nextLine(id, s.snacks[id].picnic), s.snacks[id].name, snacks.indexOf(id) + 2);
       if (finished) world.nudge(id, palette.mint);
       return;
     }
@@ -157,7 +163,7 @@ export function createPicnic(root: HTMLElement) {
     for (const active of invaderClocks.keys()) world.reveal(active, false);
     invaderClocks.clear();
     spawnWaves = false; hud.waves.checked = false;
-    world.spareChocolate(); audio.play('catch'); say(s.spare.calmed);
+    world.spareChocolate(); audio.play('catch'); say(s.spare.calmed, s.author.sweet, 4);
     return true;
   }
 
@@ -201,7 +207,7 @@ export function createPicnic(root: HTMLElement) {
       world.openChest(); audio.wood(); say(s.chest.line, s.chest.name);
       return;
     }
-    if (id === 'sweet') { world.nudge(id, '#D99FAD'); say(s.spare.friendly); return; }
+    if (id === 'sweet') { world.nudge(id, '#D99FAD'); say(nextLine('sweet', s.spare.friendly), s.author.sweet, 4); return; }
     if (isInvader(id)) {
       if (invaderClocks.has(id)) {
         const { x, z } = world.actor(id).root.position;
@@ -213,11 +219,14 @@ export function createPicnic(root: HTMLElement) {
       return;
     }
     if (isSnack(id) && collected.has(id)) {
-      world.nudge(id, palette.mint); say(s.snacks[id].picnic, s.snacks[id].name);
+      world.nudge(id, palette.mint); say(nextLine(id, s.snacks[id].picnic), s.snacks[id].name, snacks.indexOf(id) + 2);
       return;
     }
     if (finished) {
-      if (id === 'catA' || id === 'catB') { world.nudge(id, palette.mint); say(s.finale.picnic, s.author[id]); }
+      if (id === 'catA' || id === 'catB') {
+        world.nudge(id, palette.mint);
+        say(nextLine(id, s.cats[id]), s.author[id], id === 'catA' ? 0 : 1);
+      }
       return;
     }
     switch (id) {
@@ -252,7 +261,10 @@ export function createPicnic(root: HTMLElement) {
         } else say(s.snacks.boss.step, s.pinata, 7);
         break;
       case 'boss': openCoin(); break;
-      case 'catA': case 'catB': say(s.idleText, s.author[id], id === 'catA' ? 0 : 1); world.nudge(id); break;
+      case 'catA': case 'catB':
+        say(nextLine(id, s.cats[id]), s.author[id], id === 'catA' ? 0 : 1);
+        world.nudge(id);
+        break;
     }
   };
 
