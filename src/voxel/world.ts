@@ -223,6 +223,7 @@ export class World {
 
   private steering = false;
   private lastSpark = 0;
+  private lastMist = 0;
   private badFrames = 0;
   private averageMs = 16.7;
   private low = false;
@@ -246,6 +247,7 @@ export class World {
   canGrab?:()=>boolean;
   onFinaleSound?:(kind:'tap'|'catch'|'kick'|'alert'|'land'|'party'|'tnt'|'firework'|'eat'|'burp')=>void;
   onWaterTap?: () => void;
+  onMelonBite?: (kind: 'eat' | 'burp' | 'regrown') => void;
 
   constructor(private readonly mount: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
@@ -261,7 +263,7 @@ export class World {
     key.position.set(4,9,6);
     this.scene.add(key, this.sky.group, this.stage);
     this.stage.add(
-      this.terrain.island, this.pond.mesh, this.particles.mesh, this.finale, this.finaleShow.group,
+      this.terrain.island, this.pond.mesh, this.pond.waterfallGroup, this.particles.mesh, this.finale, this.finaleShow.group,
       this.flames.group, this.contacts, ...this.sleepSprites,
       ...this.wispRings.map(r => r.mesh), ...this.arcOrbs.map(o => o.mesh),
       ...this.notePool.map(n => n.sp)
@@ -323,9 +325,29 @@ export class World {
       const rect=this.renderer.domElement.getBoundingClientRect();
       this.point.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);
       this.pick.setFromCamera(this.point,this.camera);
-      const hits=this.pick.intersectObject(this.pond.mesh,false);
-      if(hits.length) {
-        this.splashPond(hits[0].point.x,hits[0].point.z,1.0);
+      // 1) Edible watermelon tap
+      const melonHits=this.pick.intersectObject(this.terrain.melon.hitMesh,false);
+      if(melonHits.length) {
+        const res=this.terrain.melon.bite();
+        if(res==='eat' || res==='burp') {
+          const mp=this.terrain.melon.worldPos;
+          this.spark.set(mp.x,mp.y+.24,mp.z);
+          this.particles.burst(this.spark,'#E35263',this.low?3:5,false);
+          this.particles.burst(this.spark,'#56882E',this.low?2:3,false);
+          this.onMelonBite?.(res);
+        }
+        return;
+      }
+      // 2) Pond or Waterfall tap
+      const waterHits=this.pick.intersectObjects([this.pond.mesh,this.pond.waterfallHitMesh],false);
+      if(waterHits.length) {
+        const pt=waterHits[0].point;
+        if(waterHits[0].object===this.pond.mesh) {
+          this.splashPond(pt.x,pt.z,1.0);
+        } else {
+          this.spark.copy(pt);
+          this.particles.burst(this.spark,'#C8FAF2',this.low?5:8,false);
+        }
         this.onWaterTap?.();
       }
     },{passive:true});
@@ -547,6 +569,16 @@ export class World {
     const t=this.time;
     this.sky.update(dt,t);
     this.pond.update(dt,t);
+    if(this.terrain.melon.update(dt,t)) {
+      const mp=this.terrain.melon.worldPos;
+      this.spark.set(mp.x,mp.y+.28,mp.z);
+      this.particles.burst(this.spark,p.gold,this.low?5:10,true);
+      this.onMelonBite?.('regrown');
+    }
+    if(t-this.lastMist>(this.low?.55:.28)) {
+      this.lastMist=t;
+      this.particles.burst(this.pond.waterfallSprayOrigin(this.spark),'#D4FBF4',1,true);
+    }
     this.averageMs+=(ms-this.averageMs)*.06;
     this.badFrames=this.averageMs>22 ? this.badFrames+dt : 0;
     if(this.badFrames>=2 && !this.low) {

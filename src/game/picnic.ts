@@ -218,6 +218,12 @@ export function createPicnic(root: HTMLElement) {
   world.onInteract = () => music.close();
   world.onOrbit = () => { hud.gesture.hidden = true; lastInput = world.time; };
   world.onWaterTap = () => audio.splash();
+  world.onMelonBite = kind => {
+    lastInput = world.time;
+    if (kind === 'eat') { audio.play('eat'); buzz(10); }
+    else if (kind === 'burp') { audio.play('burp'); buzz(24); }
+    else audio.play('catch');
+  };
   world.onMotion = (id, event) => {
     lastInput = world.time;
     if (id === 'catA') audio.setPurr(event === 'grab');
@@ -243,6 +249,18 @@ export function createPicnic(root: HTMLElement) {
     }
     if (id === 'chest') {
       world.openChest(); audio.wood(); say(s.chest.line, s.chest.name);
+      const storageKey = 'bulochka-wardrobe-v2';
+      let firstUnlock = true;
+      try {
+        const raw = localStorage.getItem(storageKey);
+        const data = raw ? JSON.parse(raw) as { pirateUnlocked?: boolean; outfits?: Record<string, unknown> } : {};
+        firstUnlock = !data.pirateUnlocked;
+        data.pirateUnlocked = true;
+        localStorage.setItem(storageKey, JSON.stringify(data));
+      } catch {
+        // ignore storage restrictions
+      }
+      hud.showPirateToken(firstUnlock);
       return;
     }
     if (id === 'sweet') { world.nudge(id, '#D99FAD'); say(nextLine('sweet', s.spare.friendly), s.author.sweet, 4); return; }

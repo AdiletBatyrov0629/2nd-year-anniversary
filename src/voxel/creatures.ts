@@ -200,14 +200,29 @@ export function makeActor(id: Anchor): Actor {
       }
       break;
     }
-    case 'chest':
-      v.box(-2,-2,-2,5,4,5,p.woodShade).box(-2,0,-2,5,1,5,p.wood).box(0,1,3,1,1,1,p.gold);
-      lid=new Group();
-      lid.position.set(0,.16,-.20);
-      lid.add(new Voxels().box(-2,0,0,5,2,5,p.wood).box(-2,0,4,5,1,1,p.woodShade).box(0,0,5,1,1,1,p.gold).mesh(unit));
+    case 'chest': {
+      // Non-overlapping chest base (y=0..2) and hinged lid with >=0.018 clearance to eliminate Z-fighting
+      v.box(-2, 0, -2, 5, 3, 5, p.woodShade)
+        .box(-1, 1, -2, 3, 1, 5, p.wood)
+        .box(-2, 1, -1, 5, 1, 3, p.wood)
+        .box(-1, 2, -1, 3, 1, 3, '#261A16'); // dark hollow interior when open
+      lid = new Group();
+      // Pivot right at the rear-top edge of the base with a 0.018 vertical gap so base & lid never coplanar-overlap
+      lid.position.set(0, 2.5 * unit + .018, -2.5 * unit);
+      const lidVoxels = new Voxels()
+        .box(-2, 0, 0, 5, 2, 5, p.wood)
+        .box(-2, 0, 0, 1, 2, 1, p.woodShade).box(2, 0, 0, 1, 2, 1, p.woodShade)
+        .box(-2, 0, 4, 5, 1, 1, p.woodShade);
+      const lidMesh = lidVoxels.mesh(unit);
+      lidMesh.position.set(0, .5 * unit, .5 * unit);
+      // Separate protruding gold latch with 0.018 forward offset so it never Z-fights with lid front
+      const latchMesh = new Voxels().box(0, 0, 0, 1, 1, 1, p.gold).mesh(unit);
+      latchMesh.position.set(0, .5 * unit, 5 * unit + .018);
+      lid.add(lidMesh, latchMesh);
       root.add(lid);
-      origin.y=.40;
+      origin.y = .24;
       break;
+    }
     case 'radio':
       v.box(-3,0,-2,7,4,4,'#784d3c').box(-2,1,2,3,2,1,'#302430').box(2,2,2,1,1,1,p.mint).box(2,4,-1,1,3,1,'#baa087');
       origin.y += .21;

@@ -7,15 +7,19 @@ import { glow } from './glow';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-type CloudBlock = { dx: number; dy: number; dz: number; sx: number; sy: number; sz: number; color: string };
+type CloudVoxel = { ix: number; iy: number; iz: number; color: string };
 type CloudSpec = {
   angle: number;
   radius: number;
   y: number;
   speed: number;
   phase: number;
-  blocks: CloudBlock[];
+  voxels: CloudVoxel[];
 };
+
+const CLOUD_SX = .46;
+const CLOUD_SY = .34;
+const CLOUD_SZ = .46;
 
 const topA = '#F6DFDC';
 const topB = '#F0CFD2';
@@ -23,43 +27,56 @@ const midA = '#DCBAC8';
 const bellyA = '#7E648F';
 const bellyB = '#6E5580';
 
-// 3-tier stepped volumetric puffy voxel cloud clusters
-const cloudTemplates: CloudBlock[][] = [
-  [
-    // Tier 1: wide shaded lavender-plum underbelly
-    { dx: 0, dy: -.34, dz: 0, sx: 2.8, sy: .36, sz: 1.55, color: bellyA },
-    { dx: -1.15, dy: -.30, dz: .18, sx: 1.2, sy: .30, sz: 1.05, color: bellyB },
-    { dx: 1.2, dy: -.28, dz: -.14, sx: 1.15, sy: .30, sz: 1.05, color: bellyB },
-    // Tier 2: fuller mid body
-    { dx: 0, dy: .02, dz: 0, sx: 2.5, sy: .44, sz: 1.45, color: midA },
-    { dx: -1.05, dy: .0, dz: .12, sx: 1.35, sy: .40, sz: 1.1, color: topB },
-    { dx: 1.1, dy: .02, dz: -.08, sx: 1.25, sy: .40, sz: 1.05, color: topB },
-    // Tier 3: puffy cream-pink stepped domes on top
-    { dx: -.25, dy: .40, dz: .05, sx: 1.45, sy: .44, sz: 1.1, color: topA },
-    { dx: .72, dy: .34, dz: -.08, sx: .95, sy: .36, sz: .88, color: topA },
-    { dx: -.92, dy: .28, dz: .10, sx: .78, sy: .28, sz: .75, color: topB },
-  ],
-  [
-    { dx: 0, dy: -.30, dz: 0, sx: 2.25, sy: .34, sz: 1.3, color: bellyA },
-    { dx: .95, dy: -.26, dz: .12, sx: 1.0, sy: .28, sz: .95, color: bellyB },
-    { dx: -.1, dy: .02, dz: 0, sx: 2.1, sy: .42, sz: 1.25, color: midA },
-    { dx: .85, dy: .0, dz: .08, sx: 1.05, sy: .36, sz: .95, color: topB },
-    { dx: -.75, dy: .0, dz: -.08, sx: .95, sy: .34, sz: .9, color: topB },
-    { dx: -.15, dy: .38, dz: .04, sx: 1.25, sy: .40, sz: .95, color: topA },
-    { dx: .55, dy: .30, dz: .06, sx: .80, sy: .30, sz: .76, color: topA },
-  ],
-  [
-    { dx: 0, dy: -.36, dz: 0, sx: 3.25, sy: .38, sz: 1.65, color: bellyA },
-    { dx: -1.4, dy: -.32, dz: -.12, sx: 1.25, sy: .30, sz: 1.1, color: bellyB },
-    { dx: 1.4, dy: -.30, dz: .14, sx: 1.2, sy: .30, sz: 1.1, color: bellyB },
-    { dx: 0, dy: .04, dz: 0, sx: 2.9, sy: .46, sz: 1.5, color: midA },
-    { dx: -1.25, dy: .0, dz: -.1, sx: 1.35, sy: .40, sz: 1.15, color: topB },
-    { dx: 1.25, dy: .02, dz: .12, sx: 1.3, sy: .40, sz: 1.1, color: topB },
-    { dx: .1, dy: .44, dz: 0, sx: 1.65, sy: .46, sz: 1.18, color: topA },
-    { dx: -1.0, dy: .34, dz: -.06, sx: .95, sy: .34, sz: .88, color: topA },
-    { dx: 1.05, dy: .32, dz: .10, sx: .90, sy: .32, sz: .85, color: topA },
-    { dx: .15, dy: .72, dz: .04, sx: .82, sy: .24, sz: .72, color: topA },
-  ],
+// Build each puffy cloud strictly on a deduplicated integer 3D grid (Set<"x,y,z">) — zero overlapping faces / Z-fighting
+function buildCloudGrid(stamps: [number, number, number, number, number, number, string][]): CloudVoxel[] {
+  const seen = new Set<string>();
+  const out: CloudVoxel[] = [];
+  for (let s = stamps.length - 1; s >= 0; s--) {
+    const [x0, y0, z0, w, h, d, color] = stamps[s];
+    for (let x = x0; x < x0 + w; x++) {
+      for (let y = y0; y < y0 + h; y++) {
+        for (let z = z0; z < z0 + d; z++) {
+          const key = `${x},${y},${z}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push({ ix: x, iy: y, iz: z, color });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+const cloudTemplates: CloudVoxel[][] = [
+  buildCloudGrid([
+    [-3, -1, -1, 7, 1, 3, bellyA],
+    [-4, -1, 0, 1, 1, 2, bellyB],
+    [4, -1, -1, 1, 1, 2, bellyB],
+    [-3, 0, -1, 7, 1, 3, midA],
+    [-4, 0, 0, 2, 1, 2, topB],
+    [3, 0, -1, 2, 1, 2, topB],
+    [-2, 1, -1, 4, 1, 3, topA],
+    [2, 1, -1, 2, 1, 2, topA],
+    [-1, 2, 0, 2, 1, 1, topA],
+  ]),
+  buildCloudGrid([
+    [-2, -1, -1, 6, 1, 3, bellyA],
+    [3, -1, 0, 2, 1, 2, bellyB],
+    [-3, 0, -1, 6, 1, 3, midA],
+    [2, 0, 0, 3, 1, 2, topB],
+    [-2, 1, -1, 4, 1, 2, topA],
+    [1, 1, 0, 2, 1, 2, topA],
+  ]),
+  buildCloudGrid([
+    [-4, -1, -1, 9, 1, 3, bellyA],
+    [-5, -1, -1, 1, 1, 2, bellyB],
+    [5, -1, 0, 1, 1, 2, bellyB],
+    [-4, 0, -1, 9, 1, 3, midA],
+    [-5, 0, -1, 2, 1, 2, topB],
+    [4, 0, 0, 2, 1, 2, topB],
+    [-3, 1, -1, 7, 1, 3, topA],
+    [-1, 2, -1, 3, 1, 2, topA],
+  ]),
 ];
 
 const crescentBitmap = [
@@ -101,12 +118,12 @@ export class SkyBackdrop {
     let totalCloudBlocks = 0;
     for (let i = 0; i < rings.length; i++) {
       const r = rings[i];
-      const blocks = cloudTemplates[r.template];
-      totalCloudBlocks += blocks.length;
-      this.clouds.push({ angle: r.angle, radius: r.radius, y: r.y, speed: r.speed, phase: i * 1.1, blocks });
+      const voxels = cloudTemplates[r.template];
+      totalCloudBlocks += voxels.length;
+      this.clouds.push({ angle: r.angle, radius: r.radius, y: r.y, speed: r.speed, phase: i * 1.1, voxels });
     }
     this.cloudMesh = new InstancedMesh(
-      new BoxGeometry(1, 1, 1),
+      new BoxGeometry(CLOUD_SX, CLOUD_SY, CLOUD_SZ),
       new MeshLambertMaterial({ color: '#ffffff' }),
       totalCloudBlocks
     );
@@ -115,7 +132,7 @@ export class SkyBackdrop {
     const tint = new Color();
     let idx = 0;
     for (const cloud of this.clouds) {
-      for (const b of cloud.blocks) {
+      for (const b of cloud.voxels) {
         this.cloudMesh.setColorAt(idx++, tint.set(b.color));
       }
     }
@@ -220,10 +237,13 @@ export class SkyBackdrop {
       const cy = cloud.y + Math.sin(t * .45 + cloud.phase) * .16 * motion;
       const yaw = Math.atan2(cx, cz);
       const cos = Math.cos(yaw), sin = Math.sin(yaw);
-      for (const b of cloud.blocks) {
-        this.dummy.position.set(cx + b.dx * cos + b.dz * sin, cy + b.dy, cz - b.dx * sin + b.dz * cos);
+      for (const b of cloud.voxels) {
+        const dx = b.ix * CLOUD_SX;
+        const dy = b.iy * CLOUD_SY;
+        const dz = b.iz * CLOUD_SZ;
+        this.dummy.position.set(cx + dx * cos + dz * sin, cy + dy, cz - dx * sin + dz * cos);
         this.dummy.rotation.set(0, yaw, 0);
-        this.dummy.scale.set(b.sx, b.sy, b.sz);
+        this.dummy.scale.setScalar(1);
         this.dummy.updateMatrix();
         this.cloudMesh.setMatrixAt(idx++, this.dummy.matrix);
       }

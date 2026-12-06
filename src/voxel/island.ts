@@ -235,7 +235,7 @@ export function buildIsland() {
       const edge = (x / 12.5) ** 2 + ((z + 1) / 11.5) ** 2;
       const terrace = x >= -12 && x <= -5 && z >= -10 && z <= -6 && !(x <= -11 && z === -10);
       if (edge > .95 + hash(x, z) * .12 && !terrace) continue;
-      const pond = x >= 6 && z >= 3 && x <= 10 && z <= 7;
+      const pond = (x >= 6 && z >= 3 && x <= 10 && z <= 7) || (x >= 7 && x <= 9 && z === 8);
       const ridge = z < -5 && x > -5 && x < 7;
       const top = terrace ? 0 : pond ? -3 : ridge ? (z < -6 ? 2 : 1) : edge > .72 ? -1 : 0;
       const depth = Math.round(2 + (1 - Math.min(edge, .98)) * 6 + hash(z, x) * 2);
@@ -293,7 +293,8 @@ export function buildIsland() {
   const backLantern = makeLanternPost(1).group;
   backLantern.position.set(-7 * UNIT, .5 * UNIT, -5 * UNIT);
   const { signGroup, signSparkles } = buildGlowSign();
-  island.add(campfire, backLantern, signGroup, gardenDetails(UNIT));
+  const { group: gardenGroup, melon } = gardenDetails(UNIT);
+  island.add(campfire, backLantern, signGroup, gardenGroup);
 
-  return { island, map, signSparkles };
+  return { island, map, signSparkles, melon };
 }

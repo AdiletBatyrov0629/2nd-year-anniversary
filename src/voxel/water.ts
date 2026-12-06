@@ -1,4 +1,8 @@
-import { BufferAttribute, Color, Float32BufferAttribute, Mesh, MeshLambertMaterial, PlaneGeometry } from 'three';
+import {
+  BufferAttribute, CanvasTexture, Color, DoubleSide, Float32BufferAttribute, Group,
+  Mesh, MeshBasicMaterial, MeshLambertMaterial, NearestFilter, PlaneGeometry,
+  RepeatWrapping, SRGBColorSpace, Vector3
+} from 'three';
 import { UNIT } from './island';
 
 const POND_CX = 8 * UNIT;
@@ -8,10 +12,67 @@ const POND_SIZE = 5 * UNIT - .04;
 const POND_HALF = POND_SIZE * .5;
 const SEGMENTS = 12;
 
+// Waterfall spills over the front-outer rim of the pond (x = 7..9, z = 7.5..8.55) and drops ~5.3 blocks down
+const WF_WIDTH = 2.9 * UNIT;
+const WF_DROP = 5.3 * UNIT;
+const WF_CX = 8 * UNIT;
+const WF_LIP_Z = 8.48 * UNIT;
+
 type Ripple = { x: number; z: number; age: number; amp: number; active: boolean };
+
+function makeWaterfallTextures() {
+  // 16x32 crisp pixel waterfall texture with vertical turquoise bands & bubbly foam streaks
+  const col = document.createElement('canvas');
+  col.width = 16; col.height = 32;
+  const ctx = col.getContext('2d')!;
+  const stripes = ['#4AB3AE', '#5CC4BE', '#3F9FA0', '#69D0C8', '#4EB8B2', '#61C9C3'];
+  for (let x = 0; x < 16; x++) {
+    ctx.fillStyle = stripes[x % stripes.length];
+    ctx.fillRect(x, 0, 1, 32);
+  }
+  // Crisp scrolling white/mint foam pixels
+  const foams: [number, number, number, string][] = [
+    [1, 2, 5, '#D7FAF5'], [2, 14, 7, '#B9EEE7'], [4, 6, 4, '#E8FFF9'],
+    [5, 22, 6, '#C2F3EC'], [7, 0, 6, '#E8FFF9'], [8, 12, 8, '#D7FAF5'],
+    [10, 4, 5, '#B9EEE7'], [11, 18, 7, '#E8FFF9'], [13, 9, 6, '#D7FAF5'],
+    [14, 24, 5, '#B9EEE7'], [0, 18, 4, '#C2F3EC'], [15, 2, 5, '#C2F3EC'],
+  ];
+  for (const [fx, fy, fh, c] of foams) {
+    ctx.fillStyle = c;
+    ctx.fillRect(fx, fy, 1, fh);
+  }
+  const map = new CanvasTexture(col);
+  map.magFilter = NearestFilter;
+  map.minFilter = NearestFilter;
+  map.wrapS = RepeatWrapping;
+  map.wrapT = RepeatWrapping;
+  map.repeat.set(1, 2.2);
+  map.generateMipmaps = false;
+  map.colorSpace = SRGBColorSpace;
+
+  // Smooth alpha fade at the bottom 30% of the waterfall stream
+  const alpha = document.createElement('canvas');
+  alpha.width = 4; alpha.height = 64;
+  const actx = alpha.getContext('2d')!;
+  const grad = actx.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0, '#E8E8E8');
+  grad.addColorStop(.68, '#D0D0D0');
+  grad.addColorStop(.88, '#666666');
+  grad.addColorStop(1, '#000000');
+  actx.fillStyle = grad;
+  actx.fillRect(0, 0, 4, 64);
+  const alphaMap = new CanvasTexture(alpha);
+  alphaMap.generateMipmaps = false;
+
+  return { map, alphaMap };
+}
 
 export class PondWater {
   readonly mesh: Mesh;
+  readonly waterfallGroup = new Group();
+  readonly waterfallHitMesh: Mesh;
+  private readonly waterfallTex: CanvasTexture;
+  private readonly lipTex: CanvasTexture;
   private readonly pos: BufferAttribute;
   private readonly baseX: Float32Array;
   private readonly baseZ: Float32Array;
@@ -53,6 +114,60 @@ export class PondWater {
     this.mesh = new Mesh(geom, mat);
     this.mesh.position.set(POND_CX, POND_Y, POND_CZ);
     this.mesh.userData.water = true;
+
+    // Animated waterfall lip + vertical cascading ribbon
+    const { map, alphaMap } = makeWaterfallTextures();
+    this.waterfallTex = map;
+    this.lipTex = map.clone();
+    this.lipTex.needsUpdate = true;
+    this.lipTex.repeat.set(1, .55);
+
+    const lipLen = 1.12 * UNIT;
+    const lipGeo = new PlaneGeometry(WF_WIDTH, lipLen);
+    lipGeo.rotateX(-Math.PI / 2);
+    const lipMat = new MeshBasicMaterial({
+      map: this.lipTex,
+      transparent: true,
+      opacity: .84,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const lipMesh = new Mesh(lipGeo, lipMat);
+    lipMesh.position.set(WF_CX, POND_Y - .015, 7.5 * UNIT + lipLen * .5 - .04);
+
+    // Bright pixel foam crest right at the waterfall edge
+    const crestGeo = new PlaneGeometry(WF_WIDTH, .16);
+    crestGeo.rotateX(-Math.PI / 2);
+    const crestMesh = new Mesh(crestGeo, new MeshBasicMaterial({
+      color: '#DDFBF6', transparent: true, opacity: .82, depthWrite: false,
+    }));
+    crestMesh.position.set(WF_CX, POND_Y + .008, WF_LIP_Z - .04);
+
+    const streamGeo = new PlaneGeometry(WF_WIDTH, WF_DROP);
+    const streamMat = new MeshBasicMaterial({
+      map: this.waterfallTex,
+      alphaMap,
+      transparent: true,
+      opacity: .84,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const streamMesh = new Mesh(streamGeo, streamMat);
+    streamMesh.position.set(WF_CX, POND_Y - WF_DROP * .5, WF_LIP_Z);
+    streamMesh.userData.water = true;
+    this.waterfallHitMesh = streamMesh;
+
+    this.waterfallGroup.add(lipMesh, crestMesh, streamMesh);
+  }
+
+  waterfallSprayOrigin(out: Vector3) {
+    const atCrest = Math.random() < .45;
+    out.set(
+      WF_CX + (Math.random() - .5) * (WF_WIDTH * .82),
+      atCrest ? POND_Y - .05 : POND_Y - WF_DROP * (.55 + Math.random() * .38),
+      WF_LIP_Z + .08
+    );
+    return out;
   }
 
   contains(wx: number, wz: number) {
@@ -88,6 +203,9 @@ export class PondWater {
   }
 
   update(dt: number, t: number) {
+    this.waterfallTex.offset.y = (t * .92) % 1;
+    this.lipTex.offset.y = (t * .58) % 1;
+
     for (let i = 0; i < this.ripples.length; i++) {
       const r = this.ripples[i];
       if (!r.active) continue;

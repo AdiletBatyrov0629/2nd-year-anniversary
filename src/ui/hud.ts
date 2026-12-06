@@ -33,6 +33,8 @@ export class Hud {
   private readonly next: HTMLButtonElement;
   private readonly expelled: HTMLElement;
   private readonly elapsed: HTMLElement;
+  private readonly pirateOverlay: HTMLElement;
+  private pirateTimer = 0;
   private timer = 0;
 
   constructor(root: HTMLElement, private readonly audio: SoundEngine) {
@@ -46,7 +48,25 @@ export class Hud {
       '<footer><span class="expelled">' + s.count + ' <b>00</b></span><button data-ui="letter" hidden>' + s.finale.open + '</button></footer></div>' +
       '<dialog class="modal help"><h2>' + s.help + '</h2><ul>' + s.guide.map(([icon, copy]) => '<li><b>' + icon + '</b>' + copy + '</li>').join('') + '</ul><label class="waves"><input type="checkbox" checked> ' + s.spare.setting + '</label><button data-ui="close">' + s.close + '</button></dialog>' +
       '<dialog class="modal coin"><h2>' + s.coin.title + '</h2><div class="coin-view"></div><p data-coin-status aria-live="polite">' + s.coin.choose + '</p><div class="choices"><button data-side="heads">' + s.coin.heads + '</button><button data-side="tails">' + s.coin.tails + '</button></div><button class="lucky" data-lucky aria-pressed="false">✦ ' + s.coin.lucky + ' · ' + s.coin.luckyHint + '</button><button data-accept hidden>' + s.coin.accept + '</button><div class="coin-actions" data-lose-actions hidden><button data-retry>' + s.coin.retry + '</button><button data-retreat>' + s.coin.retreat + '</button></div></dialog>' +
-      '<dialog class="modal letter"><div class="letter-date">' + s.date + ' / ' + s.time + '</div><h2>' + s.finale.title + '</h2>' + s.finale.letter.map(line => '<p>' + line + '</p>').join('') + '<div class="letter-sign" aria-hidden="true"><span></span>' + heartIcon() + '<span></span></div><div class="letter-actions"><button data-stay>' + s.finale.stay + '</button></div></dialog>';
+      '<dialog class="modal letter"><div class="letter-date">' + s.date + ' / ' + s.time + '</div><h2>' + s.finale.title + '</h2>' + s.finale.letter.map(line => '<p>' + line + '</p>').join('') + '<div class="letter-sign" aria-hidden="true"><span></span>' + heartIcon() + '<span></span></div><div class="letter-actions"><button data-stay>' + s.finale.stay + '</button></div></dialog>' +
+      '<div class="pirate-overlay" data-pirate-overlay hidden role="status" aria-live="polite">' +
+        '<div class="pirate-stage">' +
+          '<div class="pirate-sunburst" aria-hidden="true"></div>' +
+          '<div class="pirate-badge" aria-hidden="true"><svg viewBox="0 0 24 24" shape-rendering="crispEdges">' +
+            '<rect width="24" height="24" fill="#2A1D12"/><rect x="1" y="1" width="22" height="22" fill="#D99B34"/><rect x="3" y="3" width="18" height="18" fill="#F8D86C"/><rect x="4" y="4" width="16" height="16" fill="#432818"/>' +
+            '<path fill="#F8D86C" d="M5 10h14v2H5z M7 8h10v2H7z M9 6h6v2H9z"/>' +
+            '<path fill="#FFF4D6" d="M10 9h4v2h-4z M11 8h2v1h-2z"/>' +
+            '<path fill="#F8D86C" d="M7 14h2v2H7z M15 14h2v2h-2z M9 15h6v2H9z M10 17h4v1h-4z"/>' +
+          '</svg></div>' +
+          '<div class="pirate-flash" aria-hidden="true"></div>' +
+          '<div class="pirate-banner">' +
+            '<svg class="pirate-wing wing-l" viewBox="0 0 42 26" aria-hidden="true"><path fill="#FFE680" d="M42 13L18 4l7 7L0 13l25 2-7 7z"/><path fill="#D99B34" d="M38 13L22 7l4 6-14 0 14 0-4 6z"/></svg>' +
+            '<div class="pirate-copy"><span class="pirate-kicker">ВЫ НАШЛИ</span><strong>ПИРАТСКИЙ ТОКЕН</strong><small data-pirate-sub></small></div>' +
+            '<svg class="pirate-wing wing-r" viewBox="0 0 42 26" aria-hidden="true"><path fill="#FFE680" d="M0 13l24-9-7 7 25 2-25 2 7 7z"/><path fill="#D99B34" d="M4 13l16-6-4 6 14 0-14 0 4 6z"/></svg>' +
+          '</div>' +
+          '<div class="pirate-sparks" aria-hidden="true">' + Array.from({ length: 12 }, (_, i) => '<i style="--i:' + i + '"></i>').join('') + '</div>' +
+        '</div>' +
+      '</div>';
     const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
     this.stage = find('.stage'); this.marker = find('.marker'); this.sleep = find('.sleep'); this.gesture = find('.gesture');
     this.next = find('.next'); this.speaker = find('.speaker'); this.line = find('.line'); this.expelled = find('.expelled b');
@@ -55,6 +75,8 @@ export class Hud {
     this.music = find('.music'); this.waves = find('.waves input');
     this.chocolateActions = find('.chocolate-actions'); this.spare = find('[data-spare]'); this.kick = find('[data-kick]');
     this.letterButton = find('[data-ui=letter]');
+    this.pirateOverlay = find('[data-pirate-overlay]');
+    this.pirateOverlay.addEventListener('click', () => this.hidePirateToken());
     for (const id of snacks) this.food.set(id, find('[data-snack=' + id + ']'));
 
     const syncElapsed = () => { this.elapsed.textContent = getAnniversaryElapsed().text; };
@@ -131,6 +153,23 @@ export class Hud {
     this.chocolateActions.hidden = !onSpare;
     this.spare.onclick = onSpare ?? null;
     this.kick.onclick = onKick ?? null;
+  }
+
+  showPirateToken(firstUnlock: boolean) {
+    window.clearTimeout(this.pirateTimer);
+    const sub = this.pirateOverlay.querySelector<HTMLElement>('[data-pirate-sub]')!;
+    sub.textContent = firstUnlock ? 'Пиратская треуголка открыта в Гардеробе!' : 'Пиратская треуголка ждёт в Гардеробе';
+    this.pirateOverlay.hidden = false;
+    this.pirateOverlay.classList.remove('active');
+    void this.pirateOverlay.offsetWidth;
+    this.pirateOverlay.classList.add('active');
+    this.pirateTimer = window.setTimeout(() => this.hidePirateToken(), 3500);
+  }
+
+  hidePirateToken() {
+    window.clearTimeout(this.pirateTimer);
+    this.pirateOverlay.classList.remove('active');
+    this.pirateOverlay.hidden = true;
   }
 
   markCollected(id: Snack) {
