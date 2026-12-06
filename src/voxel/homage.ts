@@ -8,17 +8,29 @@ export function gardenFloor(x: number, z: number) {
   if (x >= -9 && x <= -5 && z >= -10 && z <= -7) return z <= -10 || x === -5 ? '#86709A' : '#DDC9A1';
 }
 
+// 5x5 mathematically symmetric trunk matching refs/minecraft_homage.PNG orientation
+// Rows ordered top (y=4) down to bottom (y=0); each arm is 2 blocks from center + 2-block 90-deg turn
+const trunkGrid = [
+  '#.###', // y = 4 (world y = 5)
+  '#.#..', // y = 3 (world y = 4)
+  '#####', // y = 2 (world y = 3)
+  '..#.#', // y = 1 (world y = 2)
+  '###.#', // y = 0 (world y = 1)
+] as const;
+
 export function buildGarden(v: Voxels) {
   const { x, z } = cherry;
   const bark = ['#3E232B', '#2E1820'];
-  // Symmetric grounded roots, central trunk, and balanced Y-branches on integer grid
-  v.box(x, 1, z, 1, 5, 1, bark[0]);
-  v.box(x - 1, 1, z, 1, 1, 1, bark[1]).box(x + 1, 1, z, 1, 1, 1, bark[1]);
-  v.box(x, 1, z - 1, 1, 1, 1, bark[1]).box(x, 1, z + 1, 1, 1, 1, bark[1]);
-  v.box(x - 1, 4, z, 1, 1, 1, bark[1]).box(x + 1, 4, z, 1, 1, 1, bark[1]);
-  v.box(x - 2, 5, z, 1, 2, 1, bark[0]).box(x + 2, 5, z, 1, 2, 1, bark[0]);
-  v.box(x, 5, z - 1, 1, 1, 1, bark[1]).box(x, 5, z + 1, 1, 1, 1, bark[1]);
+  trunkGrid.forEach((row, rowIndex) => {
+    const wy = 5 - rowIndex;
+    for (let ix = 0; ix < 5; ix++) {
+      if (row[ix] === '#') {
+        v.box(x + ix - 2, wy, z, 1, 1, 1, bark[(ix + rowIndex) % 2]);
+      }
+    }
+  });
 
+  // Lush symmetric pink sakura canopy strictly above the 5x5 trunk (y = 6..9)
   const petals = ['#F3AFCB', '#E792B6', '#FAD3E3'];
   for (let dx = -3; dx <= 3; dx++) {
     for (let dz = -2; dz <= 2; dz++) {
@@ -29,8 +41,9 @@ export function buildGarden(v: Voxels) {
       }
     }
   }
-  v.box(x - 3, 5, z, 1, 1, 1, petals[0]).box(x + 3, 5, z, 1, 1, 1, petals[0]);
-  v.box(x, 5, z - 2, 1, 1, 1, petals[2]).box(x, 5, z + 2, 1, 1, 1, petals[2]);
+  // Outer petal accents outside the 5x5 trunk footprint
+  v.box(x - 3, 6, z, 1, 1, 1, petals[0]).box(x + 3, 6, z, 1, 1, 1, petals[0]);
+  v.box(x, 6, z - 2, 1, 1, 1, petals[2]).box(x, 6, z + 2, 1, 1, 1, petals[2]);
 
   v.box(-11, 1, -8, 1, 4, 1, p.woodShade).box(-12, 4, -9, 3, 2, 3, '#687E52').box(-11, 6, -8, 2, 1, 2, '#83946A');
   v.box(-10, 1, -9, 1, 3, 1, '#71955E').box(-10, 1, -7, 1, 2, 1, '#8BA871').box(-9, 1, -8, 1, 3, 1, '#6F8D57');

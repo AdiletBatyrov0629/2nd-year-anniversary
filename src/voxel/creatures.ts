@@ -40,7 +40,7 @@ export function makeActor(id: Anchor): Actor {
       break;
     case 'octopus':
       v.box(-3,3,-3,7,5,7,'#abdfca').box(-2,8,-2,5,1,5,'#c1f1df').box(-4,4,-2,9,3,5,'#7CD9B8');
-      for (const x of [-3,0,3]) for (const z of [-2,2]) v.box(x,0,z,1,4,2,'#69a892').box(x,0,z+1,1,1,2,'#7CD9B8');
+      for (const x of [-3,0,3]) for (const z of [-2,2]) v.box(x,1,z,1,3,1,'#69a892').box(x,0,z,1,1,1,'#7CD9B8');
       v.box(-3,5,4,2,1,1,'#305c59').box(2,5,4,2,1,1,'#305c59').box(0,4,4,1,1,1,'#e9bea9');
       break;
     case 'bird':

@@ -14,6 +14,7 @@ import { glow, shadows } from './glow';
 import { Particles } from './particles';
 import { Voxels } from './mesher';
 import { SkyBackdrop } from './sky';
+import { PondWater } from './water';
 
 export const cast = Object.keys(anchors) as Anchor[];
 const targetY = -.45;
@@ -38,6 +39,7 @@ export class World {
   private readonly lights = [glow(p.gold,2.3,.40),glow(p.gold,1.65,.35),glow(p.gold,1.65,.35)];
   private readonly contacts = shadows(movable.length);
   private readonly sky = new SkyBackdrop();
+  private readonly pond = new PondWater();
   private readonly terrain=buildIsland();
   readonly map=this.terrain.map;
   private readonly motions=new Map<Anchor,Motion>();
@@ -71,6 +73,7 @@ export class World {
   private averageMs = 16.7;
   private low = false;
   private sleeping = true;
+  private fishWasUp = false;
 
   party = false;
   celebrating = false;
@@ -92,12 +95,12 @@ export class World {
     this.renderer.domElement.setAttribute('role','img');
     this.renderer.domElement.setAttribute('aria-label',story.title);
     mount.append(this.renderer.domElement);
-    this.scene.fog=new FogExp2('#7A5E72',.017);
-    this.scene.add(new HemisphereLight('#F3DFD0','#5A455C',2.05));
-    const key=new DirectionalLight('#FFE4BE',1.9);
+    this.scene.fog=new FogExp2('#6F4A78',.008);
+    this.scene.add(new HemisphereLight('#F8E2DF','#4D3660',2.05));
+    const key=new DirectionalLight('#FFE4C4',1.92);
     key.position.set(4,9,6);
     this.scene.add(key, this.sky.group, this.stage);
-    this.stage.add(this.terrain.island,this.particles.mesh,this.finale,this.flames,this.contacts);
+    this.stage.add(this.terrain.island,this.pond.mesh,this.particles.mesh,this.finale,this.flames,this.contacts);
     this.hot.position.set(0,1,0);
     this.stage.add(this.hot);
     this.lights[0].position.set(0,.96,0);
@@ -142,6 +145,27 @@ export class World {
       id=>this.canGrab?.()?this.motions.get(id):undefined,id=>this.onTap?.(id),
       ()=>this.onOrbit?.(),()=>{this.steering=false;this.onInteract?.();},
       (id,x,z)=>this.onDrop?.(id,x,z)??false);
+    let waterTapX=0, waterTapY=0, waterTapT=0;
+    this.renderer.domElement.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary || e.button!==0) return;
+      waterTapX=e.clientX; waterTapY=e.clientY; waterTapT=performance.now();
+    },{passive:true});
+    this.renderer.domElement.addEventListener('pointerup',e=>{
+      if(!e.isPrimary || performance.now()-waterTapT>240) return;
+      if(Math.hypot(e.clientX-waterTapX,e.clientY-waterTapY)>=8) return;
+      if(this.pickActor(e.clientX,e.clientY)) return;
+      const rect=this.renderer.domElement.getBoundingClientRect();
+      this.point.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);
+      this.pick.setFromCamera(this.point,this.camera);
+      const hits=this.pick.intersectObject(this.pond.mesh,false);
+      if(hits.length) this.splashPond(hits[0].point.x,hits[0].point.z,1.0);
+    },{passive:true});
+  }
+
+  splashPond(wx:number,wz:number,amp=1) {
+    if(!this.pond.splash(wx,wz,amp)) return;
+    this.spark.set(wx,-.52,wz);
+    this.particles.burst(this.spark,'#AEECE5',this.low?4:7,false);
   }
 
   private resize() {
@@ -177,6 +201,9 @@ export class World {
       this.spark.copy(actor.root.position);
       this.spark.y+=event==='respawn' ? .18:.04;
       this.particles.burst(this.spark,event==='respawn'?p.mint:'#C7AB91',event==='respawn'?8:13);
+      if(event==='land' && this.pond.contains(actor.root.position.x,actor.root.position.z)) {
+        this.splashPond(actor.root.position.x,actor.root.position.z,1.15);
+      }
     }
     this.onMotion?.(id,event);
   }
@@ -291,6 +318,7 @@ export class World {
     this.time+=dt;
     const t=this.time;
     this.sky.update(dt,t);
+    this.pond.update(dt,t);
     this.averageMs+=(ms-this.averageMs)*.06;
     this.badFrames=this.averageMs>22 ? this.badFrames+dt : 0;
     if(this.badFrames>=2 && !this.low) {
@@ -332,6 +360,14 @@ export class World {
       const motion=this.motions.get(id);
       if(motion) {
         motion.update(dt,t,this.walkers,(id==='duck'&&this.sleeping));
+        if(id==='fish' && !this.residents.has('fish') && !motion.airborne) {
+          const up=this.fishUp();
+          if(up!==this.fishWasUp) {
+            this.fishWasUp=up;
+            this.splashPond(root.position.x,root.position.z,.85);
+          }
+          root.position.y+=this.pond.heightAt(root.position.x,root.position.z,t)*.95;
+        }
         const ground=this.map.getSurfaceY(root.position.x,root.position.z);
         if(Number.isFinite(ground)) {
           const lift=Math.max(0,root.position.y-actor.footOffset-ground);

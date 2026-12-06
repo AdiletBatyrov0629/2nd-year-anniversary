@@ -4,8 +4,8 @@
   "lang": "ru",
   "start_url": "./",
   "display": "standalone",
-  "theme_color": "#362B45",
-  "background_color": "#362B45",
+  "theme_color": "#221A38",
+  "background_color": "#221A38",
   "icons": [
     {"src":"favicon.svg","sizes":"any","type":"image/svg+xml"},
     {"src":"apple-touch-icon.png","sizes":"180x180","type":"image/png"}
