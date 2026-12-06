@@ -10,6 +10,8 @@ import { palette } from '../config/palette';
 import { World } from '../voxel/world';
 import type { Anchor } from '../voxel/island';
 import { CoinFlip, type Side } from './coinFlip';
+import { WardrobeDrawer } from '../ui/wardrobe';
+import { WARDROBE_ACTORS, type WardrobeActorId } from '../voxel/accessories';
 
 const s = story;
 const idleOrder: Snack[] = ['rice', 'octopus', 'bird', 'duck', 'fish', 'boss'];
@@ -37,7 +39,7 @@ export function createPicnic(root: HTMLElement) {
   const collected = new Set<Snack>();
   const wisps = new Set<Anchor>();
   const taps = { rice: 0, bush: 0, duck: 0 };
-  let started = false, finished = false, picnic = false, useLucky = false;
+  let started = false, finished = false, picnic = false, useLucky = false, sweetSpared = false;
   let nextInvader = 16, kicked = 0, lastInput = 0, stickerUntil = 0;
   let lastFrame = performance.now(), lastSpark = 0;
   const status = hud.coin.querySelector<HTMLElement>('[data-coin-status]')!;
@@ -73,6 +75,46 @@ export function createPicnic(root: HTMLElement) {
   world.scene.children.filter(object => object.type === 'HemisphereLight' || object.type === 'DirectionalLight')
     .forEach(light => coinScene.add(light.clone()));
 
+  const wardrobe = new WardrobeDrawer(hud.frame, {
+    isUnlocked: id => {
+      if (id === 'catA' || id === 'catB') return true;
+      if (id === 'sweet') return sweetSpared;
+      return finished || collected.has(id);
+    },
+    onOpenChange: (open, selected) => {
+      hud.frame.classList.toggle('wardrobe-open', open);
+      hud.wardrobeButton.setAttribute('aria-pressed', String(open));
+      if (open && selected) {
+        music.close();
+        world.setWardrobeFocus(selected);
+        audio.setPurr(selected === 'catA');
+      } else {
+        world.setWardrobeFocus(undefined);
+        audio.setPurr(false);
+      }
+    },
+    onSelectActor: id => {
+      world.setWardrobeFocus(id);
+      world.nudge(id, palette.gold);
+      audio.creature(id, 'tap');
+      audio.setPurr(id === 'catA');
+    },
+    onEquip: (id, outfit, spark) => {
+      world.applyOutfit(id, outfit);
+      world.nudge(id, spark ? palette.gold : palette.mint);
+      audio.play(spark ? 'catch' : 'tap');
+    },
+    onLockedHint: () => audio.play('alert'),
+    onTapUi: () => audio.play('tap'),
+  });
+  for (const id of WARDROBE_ACTORS) {
+    world.applyOutfit(id, wardrobe.getOutfit(id));
+  }
+  hud.wardrobeButton.addEventListener('click', () => {
+    if (!started) return;
+    wardrobe.toggle();
+  });
+
   world.onFinaleSound = kind => audio.play(kind);
 
   function finale() {
@@ -91,6 +133,7 @@ export function createPicnic(root: HTMLElement) {
     collected.add(id);
     hud.markCollected(id);
     world.capture(id);
+    wardrobe.refresh();
     audio.play('catch');
     say(s.snacks[id].got, s.snacks[id].name, snacks.indexOf(id) + 2);
     if (collected.size === snacks.length) finale();
@@ -199,7 +242,8 @@ export function createPicnic(root: HTMLElement) {
     for (const active of invaderClocks.keys()) world.reveal(active, false);
     invaderClocks.clear();
     spawnWaves = false; hud.waves.checked = false;
-    world.spareChocolate(); audio.play('catch'); say(s.spare.calmed, s.author.sweet, 4);
+    sweetSpared = true;
+    world.spareChocolate(); wardrobe.refresh(); audio.play('catch'); say(s.spare.calmed, s.author.sweet, 4);
     return true;
   }
 
@@ -214,7 +258,7 @@ export function createPicnic(root: HTMLElement) {
   });
 
   const ready = () => started && (!finished || picnic) && !hud.coin.open && !hud.help.open && !hud.letter.open;
-  world.canGrab = ready;
+  world.canGrab = () => ready() && !wardrobe.isOpen;
   world.onInteract = () => music.close();
   world.onOrbit = () => { hud.gesture.hidden = true; lastInput = world.time; };
   world.onWaterTap = () => audio.splash();
@@ -242,6 +286,14 @@ export function createPicnic(root: HTMLElement) {
     lastInput = world.time;
     buzz(12);
     audio.creature(id, 'tap');
+    if (wardrobe.isOpen) {
+      if ((WARDROBE_ACTORS as readonly string[]).includes(id)) {
+        const wid = id as WardrobeActorId;
+        world.nudge(wid, palette.gold);
+        if (wid === 'catA') audio.setPurr(true);
+      }
+      return;
+    }
     if (id === 'radio') {
       tune(world.party ? 'cozy' : 'radio');
       world.nudge(id, world.party ? palette.mint : palette.gold);
@@ -249,17 +301,7 @@ export function createPicnic(root: HTMLElement) {
     }
     if (id === 'chest') {
       world.openChest(); audio.wood(); say(s.chest.line, s.chest.name);
-      const storageKey = 'bulochka-wardrobe-v2';
-      let firstUnlock = true;
-      try {
-        const raw = localStorage.getItem(storageKey);
-        const data = raw ? JSON.parse(raw) as { pirateUnlocked?: boolean; outfits?: Record<string, unknown> } : {};
-        firstUnlock = !data.pirateUnlocked;
-        data.pirateUnlocked = true;
-        localStorage.setItem(storageKey, JSON.stringify(data));
-      } catch {
-        // ignore storage restrictions
-      }
+      const firstUnlock = wardrobe.unlockPirate();
       hud.showPirateToken(firstUnlock);
       return;
     }

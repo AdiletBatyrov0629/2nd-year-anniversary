@@ -1,6 +1,6 @@
 import { story, snacks, type Snack } from '../content/story';
 import { getAnniversaryElapsed } from '../content/time';
-import { heartIcon, helpIcon, snackIcon, soundIcon } from './icons';
+import { heartIcon, helpIcon, snackIcon, soundIcon, wardrobeIcon } from './icons';
 import { SoundEngine } from '../audio/soundEngine';
 
 const s = story;
@@ -13,7 +13,9 @@ const sparkVectors: readonly [number, number, string][] = [
 ];
 
 export class Hud {
+  readonly frame: HTMLElement;
   readonly stage: HTMLElement;
+  readonly wardrobeButton: HTMLButtonElement;
   readonly marker: HTMLSpanElement;
   readonly sleep: HTMLSpanElement;
   readonly gesture: HTMLElement;
@@ -40,7 +42,7 @@ export class Hud {
   constructor(root: HTMLElement, private readonly audio: SoundEngine) {
     document.title = s.time + ' · ' + s.title;
     root.innerHTML = '<div class="frame"><header class="banner"><div class="brand"><div class="brand-meta"><span>' + s.date + '</span></div><h1>' + s.title + '</h1></div><div class="clock"><time datetime="' + s.time + '">' + s.time + '</time><span class="elapsed"></span></div></header>' +
-      '<nav class="tools"><button data-ui="help" aria-label="' + s.help + '">' + helpIcon() + '</button><button data-ui="sound"></button></nav>' +
+      '<nav class="tools"><button data-ui="wardrobe" aria-label="Гардероб" aria-pressed="false">' + wardrobeIcon() + '</button><button data-ui="help" aria-label="' + s.help + '">' + helpIcon() + '</button><button data-ui="sound"></button></nav>' +
       '<nav class="tracker" aria-label="' + s.tracker + '">' + snacks.map(id => '<button data-snack="' + id + '" aria-label="' + s.snacks[id].name + '" aria-pressed="false">' + snackIcon(id) + '</button>').join('') + '</nav>' +
       '<div class="music"></div>' +
       '<div class="stage"><span class="marker" hidden>!</span><span class="sleep" hidden>' + s.zzz + '</span><span class="gesture" hidden><b>↔</b> ' + s.gesture + '</span></div>' +
@@ -68,6 +70,8 @@ export class Hud {
         '</div>' +
       '</div>';
     const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+    this.frame = find('.frame');
+    this.wardrobeButton = find('[data-ui=wardrobe]');
     this.stage = find('.stage'); this.marker = find('.marker'); this.sleep = find('.sleep'); this.gesture = find('.gesture');
     this.next = find('.next'); this.speaker = find('.speaker'); this.line = find('.line'); this.expelled = find('.expelled b');
     this.elapsed = find('.clock .elapsed');

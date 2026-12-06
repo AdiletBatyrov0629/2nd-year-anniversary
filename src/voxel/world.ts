@@ -17,6 +17,7 @@ import { Voxels } from './mesher';
 import { SkyBackdrop } from './sky';
 import { PondWater } from './water';
 import { FinaleShow } from './finale';
+import { AccessoryRig, WARDROBE_ACTORS, type Outfit, type WardrobeActorId } from './accessories';
 
 export const cast = Object.keys(anchors) as Anchor[];
 const targetY = -.45;
@@ -218,8 +219,13 @@ export class World {
   private readonly shadowFade=new Color();
   private readonly fitTarget = new Vector3(0,targetY,0);
   private readonly desiredCamera = new Vector3();
+  private readonly desiredTarget = new Vector3(0, targetY, 0);
   private readonly original = new Vector3(9,7.6,13);
   private readonly effects = new Map<Anchor,number>();
+  private readonly rigs = new Map<WardrobeActorId, AccessoryRig>();
+  private wardrobeActor?: WardrobeActorId;
+  private desiredZoom = 1;
+  private zoomActive = false;
 
   private steering = false;
   private lastSpark = 0;
@@ -285,6 +291,12 @@ export class World {
         if (id==='wispA' || id==='wispB') this.wispAuras.set(id, aura);
       }
       actor.root.visible=!inactive.includes(id);
+      if ((WARDROBE_ACTORS as readonly string[]).includes(id)) {
+        const wid = id as WardrobeActorId;
+        const rig = new AccessoryRig(wid);
+        actor.root.add(rig.group);
+        this.rigs.set(wid, rig);
+      }
       this.actors.set(id,actor);
       this.stage.add(actor.root);
       this.pickables.push(actor.root);
@@ -458,6 +470,29 @@ export class World {
     this.steering=true;
   }
 
+  applyOutfit(id: WardrobeActorId, outfit: Outfit) {
+    this.rigs.get(id)?.apply(outfit);
+  }
+
+  setWardrobeFocus(id?: WardrobeActorId) {
+    this.wardrobeActor = id;
+    if (id) {
+      const a = this.actor(id).root.position;
+      this.desiredTarget.set(a.x, a.y - .38, a.z);
+      const angle = Math.atan2(a.x || .6, a.z || 1);
+      this.desiredCamera.set(a.x + Math.sin(angle) * 7.5, a.y + 4.4, a.z + Math.cos(angle) * 7.5);
+      this.desiredZoom = 1.85;
+      this.zoomActive = true;
+      this.steering = true;
+    } else {
+      this.desiredTarget.copy(this.fitTarget);
+      this.desiredCamera.copy(this.original);
+      this.desiredZoom = 1;
+      this.zoomActive = true;
+      this.steering = true;
+    }
+  }
+
   spawnChocolate(id:Invader,awayFrom?:Invader) {
     const edge=this.map.edge;
     let cell=edge[Math.floor(Math.random()*edge.length)];
@@ -621,9 +656,27 @@ export class World {
       this.camera.position.sub(this.shakeOffset);
       this.shakeOffset.set(0,0,0);
     }
-    if(this.steering) {
-      this.camera.position.lerp(this.desiredCamera,1-Math.exp(-5*dt));
-      if(this.camera.position.distanceToSquared(this.desiredCamera)<.001) this.steering=false;
+    if(this.wardrobeActor) {
+      const wa = this.actor(this.wardrobeActor).root.position;
+      this.desiredTarget.set(wa.x, wa.y - .38, wa.z);
+    }
+    if(this.steering || this.zoomActive) {
+      const k = 1 - Math.exp(-5.5 * dt);
+      if (this.steering) {
+        this.camera.position.lerp(this.desiredCamera, k);
+        if (this.camera.position.distanceToSquared(this.desiredCamera) < .002) this.steering = false;
+      }
+      if (this.zoomActive) {
+        this.controls.target.lerp(this.desiredTarget, k);
+        this.camera.zoom += (this.desiredZoom - this.camera.zoom) * k;
+        this.camera.updateProjectionMatrix();
+        if (!this.wardrobeActor && Math.abs(this.camera.zoom - this.desiredZoom) < .008 && this.controls.target.distanceToSquared(this.desiredTarget) < .002) {
+          this.camera.zoom = this.desiredZoom;
+          this.camera.updateProjectionMatrix();
+          this.controls.target.copy(this.desiredTarget);
+          this.zoomActive = false;
+        }
+      }
     }
     this.controls.update();
     if(this.shakeTime>0) {
@@ -647,7 +700,26 @@ export class World {
       const motion=this.motions.get(id);
       if(motion) {
         const wave=motion.swimming ? this.pond.heightAt(root.position.x,root.position.z,t) : 0;
-        motion.update(dt,t,this.walkers,(id==='duck'&&this.sleeping),wave);
+        motion.update(dt,t,this.walkers,(id==='duck'&&this.sleeping) || id===this.wardrobeActor,wave);
+        const rig = this.rigs.get(id as WardrobeActorId);
+        if (rig) {
+          rig.update(t, root.position, this.low, (aura, at) => {
+            if (aura === 'petals') {
+              this.particles.petal(at.x + (Math.random() - .5) * .6, at.y + 1.05, at.z + (Math.random() - .5) * .6, '#F3AFCB');
+            } else if (aura === 'notes') {
+              const note = this.notePool[this.noteCursor++ % this.notePool.length];
+              note.bx = at.x + (Math.random() - .5) * .5;
+              note.by = at.y + .95;
+              note.bz = at.z + (Math.random() - .5) * .5;
+              note.age = 0; note.ttl = 1.45;
+              note.sp.visible = true;
+            } else {
+              const tint = aura === 'wisps' ? '#9EF5DC' : aura === 'hearts' ? (Math.random() < .5 ? '#F68CB8' : '#FFD1E4') : '#FFE68A';
+              this.spark.set(at.x + (Math.random() - .5) * .65, at.y + .55 + Math.random() * .55, at.z + (Math.random() - .5) * .65);
+              this.particles.burst(this.spark, tint, 1, true);
+            }
+          });
+        }
         if(this.danceMix>.01 && !motion.airborne && !motion.swimming) {
           const beat=t*9.2+(id.charCodeAt(0)%3)*.12;
           const bounceBeat=Math.abs(Math.sin(beat));

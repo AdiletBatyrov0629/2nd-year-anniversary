@@ -53,8 +53,8 @@
   .clock { flex: none; display: grid; justify-items: end; text-align: right; color: #F4CC84; line-height: .9; }
   .clock time { font-size: clamp(28px,5vw,52px); font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 2px 3px #1F152B; }
   .clock .elapsed { margin-top: 5px; font-size: 11px; letter-spacing: .02em; color: #F6EFE2; white-space: nowrap; text-shadow: 1px 1px #191224; font-variant-numeric: tabular-nums; }
-  .tracker { display: flex; gap: 7px; margin-right: 102px; grid-row: 2; grid-column: 1; }
-  .tracker button { position: relative; display: grid; place-items: center; width: min(11.5vw,55px); height: 42px; color: #CFC0D8; }
+  .tracker { display: flex; gap: 6px; margin-right: 146px; grid-row: 2; grid-column: 1; }
+  .tracker button { position: relative; display: grid; place-items: center; width: min(10.5vw,52px); height: 42px; color: #CFC0D8; }
   .tracker button[aria-pressed=true] {
     color: #F4CC84; background: #2D2129; border-color: #E5A95C;
     box-shadow: inset 2px 2px 0 #5C3E2A, inset -2px -2px 0 #160F10, 0 0 0 2px #140F1F;
@@ -62,9 +62,9 @@
   .tracker button:last-child[aria-pressed=true] { color: #B8E5D4; border-color: #B8E5D4; }
   .tracker svg { width: 22px; height: 22px; margin-top: 2px; }
 
-  .tools { position: absolute; z-index: 3; grid-row: 2; grid-column: 1; right: max(16px,env(safe-area-inset-right)); align-self: start; display: flex; gap: 7px; }
+  .tools { position: absolute; z-index: 3; grid-row: 2; grid-column: 1; right: max(16px,env(safe-area-inset-right)); align-self: start; display: flex; gap: 6px; }
   .tools button { display: grid; place-items: center; width: 42px; height: 42px; color: #F6EFE2; }
-  .tools button[data-ui=sound][aria-pressed=true] { color: #F4CC84; }
+  .tools button[data-ui=sound][aria-pressed=true], .tools button[data-ui=wardrobe][aria-pressed=true] { color: #F4CC84; border-color: #E5A95C; }
   .tools svg { width: 21px; height: 21px; }
 
   .stage { position: fixed; inset: 0; z-index: 0; pointer-events: auto; touch-action: none; }
@@ -130,9 +130,12 @@
   .fallback { padding: 2rem; }
 
   @media (max-width:420px) {
-    .tracker { gap: 5px; margin-right: 96px; }
-    .tracker button { width: calc((100vw - 154px)/6); }
-    .tracker svg { width: 19px; height: 19px; }
+    .tracker { gap: 4px; margin-right: 124px; }
+    .tracker button { flex: 1; width: auto; min-width: 0; height: 38px; }
+    .tracker svg { width: 18px; height: 18px; }
+    .tools { gap: 5px; }
+    .tools button { width: 38px; height: 38px; }
+    .tools svg { width: 19px; height: 19px; }
   }
   @media (max-height:510px) and (orientation:landscape) {
     .frame { grid-template-columns: minmax(0,1fr) minmax(224px,33%); grid-template-rows: auto auto auto minmax(0,1fr) auto; gap: 7px 12px; }
@@ -269,6 +272,58 @@
   .pirate-overlay.active .pirate-sparks i {
     animation: pirate-spark-fall 2.1s calc(.65s + var(--i) * 70ms) ease-in forwards;
   }
+
+  /* Pup Wardrobe mobile bottom drawer (~38-42% height, leaving top ~60% open for 3D closeup) */
+  .frame.wardrobe-open .dialogue, .frame.wardrobe-open footer { display: none; }
+  .wardrobe {
+    position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 20;
+    transform: translateX(-50%); width: min(460px, calc(100vw - 20px));
+    max-height: min(42dvh, 352px); pointer-events: auto;
+    display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 7px; padding: 10px;
+    background: #1B1626; border: 2px solid #F3E5D0;
+    box-shadow: inset 2px 2px 0 #3D3152, inset -2px -2px 0 #0E0B15, 0 0 0 2px #140F1F, 0 8px 24px rgba(10, 7, 18, .65);
+    animation: wardrobe-up 180ms ease-out;
+  }
+  @keyframes wardrobe-up { from { opacity: 0; transform: translate(-50%, 18px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  .wardrobe-pets {
+    display: flex; gap: 6px; overflow-x: auto; padding-bottom: 3px;
+    scrollbar-width: thin; scrollbar-color: #E5A95C #120E1A;
+  }
+  .wardrobe-pets button {
+    flex: none; min-height: 32px; padding: 4px 10px; font-size: 12px; white-space: nowrap; color: #EFE5D4;
+  }
+  .wardrobe-pets button[aria-selected=true] {
+    color: #F4CC84; border-color: #E5A95C; background: #2D2129;
+    box-shadow: inset 2px 2px 0 #5C3E2A, inset -2px -2px 0 #160F10, 0 0 0 2px #140F1F;
+  }
+  .wardrobe-pets button.locked, .wardrobe-grid button.locked { opacity: .52; color: #A99CB5; }
+  .wardrobe-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .wardrobe-tabs button { min-height: 31px; padding: 3px 4px; font-size: 12px; color: #CFC0D8; }
+  .wardrobe-tabs button[aria-selected=true] {
+    color: #B8E5D4; border-color: #8FD4BE; background: #202C32;
+  }
+  .wardrobe-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    overflow-y: auto; align-content: start; padding-right: 2px;
+    scrollbar-width: thin; scrollbar-color: #E5A95C #120E1A;
+  }
+  .wardrobe-grid button {
+    min-height: 35px; padding: 5px 8px; font-size: 12px; text-align: left; line-height: 1.2;
+    color: #F6EFE2;
+  }
+  .wardrobe-grid button[aria-pressed=true] {
+    color: #F4CC84; border-color: #E5A95C; background: #2D2129;
+    box-shadow: inset 2px 2px 0 #5C3E2A, inset -2px -2px 0 #160F10, 0 0 0 2px #140F1F;
+  }
+  .wardrobe-toast {
+    position: absolute; left: 50%; top: -38px; transform: translateX(-50%);
+    white-space: nowrap; padding: 5px 10px; font-size: 12px; color: #F4CC84;
+    background: #1B1626; border: 2px solid #E5A95C; box-shadow: 0 0 0 2px #140F1F;
+  }
+  .wardrobe-actions { display: flex; gap: 6px; }
+  .wardrobe-actions button { flex: 1; min-height: 34px; padding: 4px 8px; font-size: 12px; }
+  .wardrobe-actions [data-w=random] { color: #B8E5D4; border-color: #8FD4BE; }
+  .wardrobe-actions .wardrobe-done { color: #F4CC84; border-color: #E5A95C; }
   @keyframes pirate-badge-in {
     0% { opacity: 0; transform: translateY(-48px) rotate(-18deg) rotateY(220deg) scale(.45); }
     12% { opacity: 1; transform: translateY(0) rotate(-6deg) rotateY(0deg) scale(1.12); }
