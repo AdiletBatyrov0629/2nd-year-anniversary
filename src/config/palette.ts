@@ -1,5 +1,6 @@
 export const palette = {
-  void: '#14111A', dusk: '#1E1829', rock: '#4C3A6B', lilac: '#765E9E',
-  moss: '#6C7A52', ochre: '#D89638', gold: '#F3BD5C', cream: '#F2E7D3',
-  mint: '#7CD9B8', chocolate: '#3D231A', red: '#D94A4A'
+  void: '#231E2E', dusk: '#382E45', rock: '#5D4D6B', rockShade: '#453952', lilac: '#7A678A',
+  moss: '#82916C', meadow: '#94A37C', wood: '#8A624A', woodShade: '#6B4A38',
+  ochre: '#E2A857', gold: '#F4CC84', cream: '#F6EFE2', mint: '#A3DEC8',
+  chocolate: '#3D231A', red: '#D94A4A', panel: '#1A1622', border: '#D9A45B'
 } as const;

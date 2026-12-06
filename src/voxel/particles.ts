@@ -30,6 +30,14 @@ export class Particles {
     }
   }
 
+  petal(x:number,y:number,z:number,tint:string) {
+    const p=this.pool[this.cursor++%this.limit];
+    p.at.set(x,y,z);
+    p.velocity.set(.18+Math.random()*.13,-.21,Math.random()*.20-.10);
+    p.age=0;p.ttl=3.25;p.gravity=.12;p.size=.073;
+    p.color.set(tint);
+  }
+
   update(dt: number) {
     let count = 0;
     for (const p of this.pool) {

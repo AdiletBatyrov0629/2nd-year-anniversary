@@ -1,15 +1,16 @@
-const notes = [196,261.63,293.66,329.63,392,440,523.25];
 const voices = [138,191,293,256,363,168,482,110];
+
+const pitch:Record<string,number>={catA:400,catB:360,boss:315,rice:470,octopus:590,bird:720,duck:205,fish:290,pinata:570,sweet:260,chocolate:180,chocolateB:190};
 
 export class SoundEngine {
   private context?: AudioContext;
   private master?: GainNode;
   private noise?: AudioBuffer;
   private drone?: { output: GainNode; sources: OscillatorNode[] };
-  private nextBeat = 0;
-  private beat = 0;
+  private nextCrackle=0;
+
   muted = false;
-  party = false;
+  get audioContext() {return this.context;}
 
   unlock() {
     if (!this.context) {
@@ -112,15 +113,32 @@ export class SoundEngine {
     this.drone={output,sources};
   }
 
+  creature(id:string,action:'tap'|'grab'|'land'|'void'|'respawn') {
+    if(action==='void') {this.tone(785,.48,.080,'sine',0,119);return;}
+    if(action==='respawn') {this.tone(680,.21,.052,'sine',0,1100);return;}
+
+    const f=pitch[id];
+    if(!f) {if(action==='tap') this.play('tap');return;}
+    if(action==='land') {
+      this.tone(f*.6,.23,.14,'sine',0,Math.max(46,f*.16));
+      this.crackle(id==='fish'?1180:590,.085,.13);return;
+    }
+    const lift=action==='grab'?1.25:1;
+    if(id==='pinata') this.crackle(1700,.19,.11);
+    if(id==='bird') this.crackle(2150,.080,.055);
+    if(id==='fish' || id==='octopus') this.tone(f*1.5*lift,.12,.065,'sine',.09,f*.83);
+    this.tone(f*lift,id==='duck' ? .13:.19,.11,id==='duck'?'sawtooth':'triangle',0,f*(id==='rice'?1.65:.63));
+  }
+
+  wood() {
+    this.crackle(460,.15,.12);
+    this.tone(95,.16,.11,'triangle',0,69);
+  }
+
   update() {
-    if (!this.context || this.muted || this.drone || this.context.state!=='running') return;
-    if (this.context.currentTime < this.nextBeat) return;
-    const melody=[1,3,4,3,0,2,5,2,1,3,6,4,0,2,3,2];
-    const beat=this.beat++;
-    const f=notes[melody[beat%melody.length]];
-    this.nextBeat=this.context.currentTime+(this.party ? .25:.62);
-    this.tone(f,this.party ? .18:.50,this.party ? .10:.05,this.party?'square':'triangle');
-    if (beat%2===0) this.tone(notes[beat%8<4?0:1]/2,.25,.065);
-    if (Math.random()>.35) this.crackle(this.party?2400:860,.035,.08);
+    const ctx=this.context;
+    if(!ctx || this.muted || ctx.state!=='running' || ctx.currentTime<this.nextCrackle) return;
+    this.nextCrackle=ctx.currentTime+.25+Math.random()*.85;
+    this.crackle(560+Math.random()*540,.025,.045+Math.random()*.08);
   }
 }

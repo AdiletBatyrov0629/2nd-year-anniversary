@@ -5,7 +5,10 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { story } from '../content/story';
 import { palette as p } from '../config/palette';
-import { anchors, buildIsland, type Anchor } from './island';
+import { anchors, buildIsland, UNIT, type Anchor } from './island';
+import { cherry } from './homage';
+import { bindGrab } from './grab';
+import { Motion, movable, invaders, type Invader, type MotionEvent } from './motion';
 import { makeActor, type Actor } from './creatures';
 import { glow, shadows } from './glow';
 import { Particles } from './particles';
@@ -14,7 +17,7 @@ import { Voxels } from './mesher';
 export const cast = Object.keys(anchors) as Anchor[];
 const targetY = -.45;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const groundActors: Anchor[] = ['catA','catB','rice','duck','bird','boss','pinata','chocolate'];
+const inactive:Anchor[]=['boss','bird',...invaders,'sweet'];
 const picnic: Anchor[] = ['rice','octopus','bird','duck','fish','boss'];
 const fireTints = [p.ochre,p.gold,'#cf6730'];
 
@@ -28,12 +31,20 @@ export class World {
   readonly finale = new Group();
   readonly stage = new Group();
   readonly pick = new Raycaster();
-  readonly look = new Vector3();
   readonly marker = new Vector3();
   private readonly point = new Vector2();
   private readonly hot = new PointLight(p.gold,24,7,2);
   private readonly lights = [glow(p.gold,2.3,.40),glow(p.gold,1.65,.35),glow(p.gold,1.65,.35)];
-  private readonly contacts = shadows(groundActors.length);
+  private readonly contacts = shadows(movable.length);
+  private readonly terrain=buildIsland();
+  readonly map=this.terrain.map;
+  private readonly motions=new Map<Anchor,Motion>();
+  private readonly walkers:Motion[]=[];
+  private readonly pickables:Group[]=[];
+  private readonly spark=new Vector3();
+  private nextPetal=0;
+  private chestOpened=false;
+  private readonly residents=new Set<Anchor>();
   private readonly contact = new Object3D();
   private readonly flames = (() => {
     const voxels = new Voxels();
@@ -46,23 +57,19 @@ export class World {
     return mesh;
   })();
   private readonly accent = new Color();
+  private readonly shadowFade=new Color();
   private readonly fitTarget = new Vector3(0,targetY,0);
   private readonly desiredCamera = new Vector3();
   private readonly original = new Vector3(9,7.6,13);
   private readonly effects = new Map<Anchor,number>();
 
   private steering = false;
-  private eyeTargetUntil = 0;
   private lastSpark = 0;
   private badFrames = 0;
   private averageMs = 16.7;
   private low = false;
-  private pinchStart: {x:number;y:number} | null = null;
-  private kickAt = 0;
-  private kickFrom = new Vector3();
   private sleeping = true;
-  private luredAt = -1;
-  private roamingFrom = 0;
+
   party = false;
   celebrating = false;
   time = 0;
@@ -70,20 +77,24 @@ export class World {
   idleId?: Anchor;
   onTap?: (id: Anchor) => void;
   onOrbit?: () => void;
+  onInteract?:()=>void;
+  onMotion?:(id:Anchor,event:MotionEvent)=>void;
+  onDrop?:(id:Anchor,x:number,z:number)=>boolean;
+  canGrab?:()=>boolean;
 
   constructor(private readonly mount: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
     this.renderer.toneMapping=ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure=1.12;
+    this.renderer.toneMappingExposure=1.06;
     this.renderer.domElement.tabIndex=-1;
     this.renderer.domElement.setAttribute('aria-hidden','true');
     mount.append(this.renderer.domElement);
     this.scene.fog=new FogExp2(p.dusk,.031);
-    this.scene.add(new HemisphereLight('#d5b9fb','#8b626b',2.05));
-    const key=new DirectionalLight('#ffe3b9',2.2);
+    this.scene.add(new HemisphereLight('#D8CCF0','#4A3B4C',2.1));
+    const key=new DirectionalLight('#FFE7C4',1.85);
     key.position.set(3,8,5);
     this.scene.add(key, this.stage);
-    this.stage.add(buildIsland(),this.particles.mesh,this.finale,this.flames,this.contacts);
+    this.stage.add(this.terrain.island,this.particles.mesh,this.finale,this.flames,this.contacts);
     this.hot.position.set(0,1,0);
     this.stage.add(this.hot);
     this.lights[0].position.set(0,.96,0);
@@ -99,9 +110,15 @@ export class World {
         aura.position.y=.4;
         actor.root.add(aura);
       }
-      actor.root.visible=!['boss','bird','chocolate'].includes(id);
+      actor.root.visible=!inactive.includes(id);
       this.actors.set(id,actor);
       this.stage.add(actor.root);
+      this.pickables.push(actor.root);
+      if(movable.includes(id)) {
+        const motion=new Motion(id,actor,this.map,(id,event)=>this.motionEffect(id,event));
+        this.motions.set(id,motion);
+        this.walkers.push(motion);
+      }
     }
     this.finale.visible=false;
     this.buildFinaleText();
@@ -118,20 +135,10 @@ export class World {
     this.controls.update();
     new ResizeObserver(()=>this.resize()).observe(mount);
     this.resize();
-    const canvas=this.renderer.domElement;
-    canvas.addEventListener('pointerdown',event=>{
-      if(!event.isPrimary) { this.pinchStart=null; return; }
-      this.steering=false;
-      this.pinchStart={x:event.clientX,y:event.clientY};
-    });
-    canvas.addEventListener('pointercancel',()=>this.pinchStart=null);
-    canvas.addEventListener('pointerup',event=>{
-      const start=this.pinchStart;
-      this.pinchStart=null;
-      if(!event.isPrimary || !start) return;
-      if(Math.hypot(event.clientX-start.x,event.clientY-start.y)>10) { this.onOrbit?.(); return; }
-      this.tap(event.clientX,event.clientY);
-    });
+    bindGrab(this.renderer.domElement,this.camera,this.controls,(x,y)=>this.pickActor(x,y),
+      id=>this.canGrab?.()?this.motions.get(id):undefined,id=>this.onTap?.(id),
+      ()=>this.onOrbit?.(),()=>{this.steering=false;this.onInteract?.();},
+      (id,x,z)=>this.onDrop?.(id,x,z)??false);
   }
 
   private resize() {
@@ -144,23 +151,32 @@ export class World {
     this.renderer.setSize(width,height,false);
   }
 
-  private tap(x: number,y: number) {
+  private pickActor(x: number,y: number) {
     const rect=this.renderer.domElement.getBoundingClientRect();
     this.point.set((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1);
     this.pick.setFromCamera(this.point,this.camera);
-    const roots=Array.from(this.actors.values(),actor=>actor.root).filter(root=>root.visible);
-    const hit=this.pick.intersectObjects(roots,true).find(result=>result.object instanceof Mesh && result.object.geometry.type==='BufferGeometry');
-    if (!hit) return;
-    let object=hit.object;
-    while(object.parent && !object.userData.actor) object=object.parent;
-    const id=object.userData.actor as Anchor;
-    if (!id) return;
-    this.look.copy(hit.point);
-    this.eyeTargetUntil=this.time+1.5;
-    this.onTap?.(id);
+    const hits=this.pick.intersectObjects(this.pickables,true);
+    for(const hit of hits) {
+      if(!(hit.object instanceof Mesh) || hit.object.geometry.type!=='BufferGeometry') continue;
+      let object=hit.object;
+      while(object.parent && !object.userData.actor) object=object.parent;
+      const id=object.userData.actor as Anchor|undefined;
+      if(id && object.visible) return id;
+    }
   }
 
   actor(id: Anchor) { return this.actors.get(id)!; }
+  held(id:Anchor) {return this.motions.get(id)?.held??false;}
+  openChest() {this.chestOpened=!this.chestOpened;}
+  private motionEffect(id:Anchor,event:MotionEvent) {
+    const actor=this.actor(id);
+    if(event==='land' || event==='respawn') {
+      this.spark.copy(actor.root.position);
+      this.spark.y+=event==='respawn' ? .18:.04;
+      this.particles.burst(this.spark,event==='respawn'?p.mint:'#C7AB91',event==='respawn'?8:13);
+    }
+    this.onMotion?.(id,event);
+  }
   reveal(id: Anchor,show=true) { this.actor(id).root.visible=show; }
   nudge(id: Anchor,tint=p.gold as string) {
     this.effects.set(id,this.time+.53);
@@ -169,34 +185,67 @@ export class World {
     this.particles.burst(at,tint);
   }
   wake() { this.sleeping=false; }
-  lureOctopus() { if(this.luredAt<0) this.luredAt=this.time; }
+  lureOctopus() {this.motions.get('octopus')!.place(3.04,-.58);}
   fishUp() { return Math.sin(this.time*2.45) > -.12; }
   capture(id: Anchor) {
     this.nudge(id,p.mint);
 
-    if(!this.celebrating) this.reveal(id,false);
+    this.setPicnicSpot(id);
+    this.reveal(id);
     this.focusId=undefined;
   }
 
   focus(id: Anchor) {
     this.focusId=id;
-    const a=this.actor(id).origin;
+    const a=this.actor(id).root.position;
     const angle=Math.atan2(a.x,a.z);
     this.desiredCamera.set(Math.sin(angle)*13,7.6,Math.cos(angle)*13);
     this.steering=true;
   }
 
-  spawnChocolate() {
-    this.kickAt=0;
-    this.roamingFrom=this.time;
-    this.reveal('chocolate');
+  spawnChocolate(id:Invader,awayFrom?:Invader) {
+    const edge=this.map.edge;
+    let cell=edge[Math.floor(Math.random()*edge.length)];
+    if(awayFrom) {
+      const other=this.actor(awayFrom).root.position;
+      for(let tries=0;tries<12 && (cell.x*UNIT*other.x+cell.z*UNIT*other.z)>0;tries++) {
+        cell=edge[Math.floor(Math.random()*edge.length)];
+      }
+    }
+    this.motions.get(id)!.place(cell.x*UNIT,cell.z*UNIT);
+    this.reveal(id);
   }
 
-  kickChocolate() {
-    const actor=this.actor('chocolate');
-    this.kickFrom.copy(actor.root.position);
-    this.kickAt=this.time || .001;
-    this.nudge('chocolate','#d29772');
+  kickChocolate(id:Invader) {
+    this.motions.get(id)!.kick();
+    this.nudge(id,'#C69276');
+  }
+
+  spareChocolate() {
+    this.motions.get('sweet')!.place(1.42,-.75);
+    this.reveal('sweet');this.nudge('sweet','#D99FAD');
+  }
+
+  private setPicnicSpot(id:Anchor) {
+    this.residents.add(id);
+    const index=picnic.indexOf(id), angle=index/6*Math.PI*2+.25;
+    const x=Math.sin(angle)*1.68,z=Math.cos(angle)*1.68;
+    const guest=this.motions.get(id)!;
+    let best=Infinity, nextX=x, nextZ=z;
+    for(const cell of this.map.paths) {
+      const wx=cell.x*UNIT,wz=cell.z*UNIT;
+      const ring=Math.hypot(wx,wz);
+      if(ring<1.1 || ring>2.10) continue;
+      let cost=(wx-x)**2+(wz-z)**2;
+      for(const walker of this.walkers) {
+        if(walker===guest || !walker.actor.root.visible || walker.airborne) continue;
+        const {x:ox,z:oz}=walker.actor.root.position;
+        const gap=Math.hypot(ox-wx,oz-wz);
+        cost+=Math.max(0,guest.actor.radius+walker.actor.radius+.21-gap)*4;
+      }
+      if(cost<best) {best=cost;nextX=wx;nextZ=wz;}
+    }
+    guest.place(nextX,nextZ,false);
   }
 
   showFinale() {
@@ -207,7 +256,7 @@ export class World {
     this.focusId=undefined;
     this.reveal('pinata',false);
     this.reveal('bush',false);
-    for (const id of picnic) this.reveal(id);
+    for (const id of picnic) {if(!this.residents.has(id)) this.setPicnicSpot(id);this.reveal(id);}
     this.particles.burst(new Vector3(0,1,0),p.mint,36,true);
   }
 
@@ -247,75 +296,61 @@ export class World {
     }
 
     const scale=reduced ? .20:1;
-    this.accent.set(this.party?'#ba8cfa':p.gold);
+    this.accent.set(this.party?'#C6AFD5':p.gold);
     this.hot.color.copy(this.accent);
-    this.hot.intensity=18+Math.sin(t*8.1)*1.6+Math.sin(t*14.4)*1.2;
+    this.hot.intensity=15+Math.sin(t*8.1)*1.6+Math.sin(t*14.4)*1.2;
     this.lights.forEach((light,index)=>{
-      light.material.color.set(this.party ? (index===1 ? p.mint : '#a274f4') : p.gold);
+      light.material.color.set(this.party ? (index===1 ? p.mint : '#BA9EC7') : p.gold);
       light.material.opacity=.40+Math.sin(t*(this.party?7:3)+index)*.095;
     });
     this.flames.scale.y=.94+Math.sin(t*8)*.12*scale;
     this.flames.rotation.y=Math.sin(t*4)*.13*scale;
     if(t-this.lastSpark > (this.low ? .19:.10)) {
       this.lastSpark=t;
-      this.particles.burst(new Vector3(0,1,0),this.party || this.celebrating?p.mint:p.gold,this.low?1:2,true);
-      if(Math.random()<.23) this.particles.burst(new Vector3(Math.sin(t*8)*3,-2.5,Math.cos(t*8)*2),p.lilac,1,true);
+      this.particles.burst(this.spark.set(0,1,0),this.party || this.celebrating?p.mint:p.gold,this.low?1:2,true);
+      if(Math.random()<.23) this.particles.burst(this.spark.set(Math.sin(t*8)*3,-2.5,Math.cos(t*8)*2),p.lilac,1,true);
     }
     if(this.steering) {
       this.camera.position.lerp(this.desiredCamera,1-Math.exp(-5*dt));
       if(this.camera.position.distanceToSquared(this.desiredCamera)<.001) this.steering=false;
     }
     this.controls.update();
+    if(t>=this.nextPetal) {
+      this.nextPetal=t+1+Math.random()*1.65;
+      this.particles.petal(cherry.x*UNIT+(Math.random()-.5)*1.8,2+Math.random()*.6,cherry.z*UNIT+Math.random()*.65,'#E9ACC5');
+    }
+
     let contactCount=0;
     this.contact.rotation.x=-Math.PI/2;
     for(const [id,actor] of this.actors) {
       const root=actor.root;
       if(!root.visible) continue;
-      root.position.copy(actor.origin);
-      const index=picnic.indexOf(id);
-      if(this.celebrating && index>=0) {
-        const angle=index/6*Math.PI*2+.2;
-        root.position.set(Math.sin(angle)*1.65,.39+Math.max(0,Math.sin(t*6+index))*.17*scale,Math.cos(angle)*1.62);
-      } else if(id==='fish') {
-        root.position.y+=Math.max(-.23,Math.sin(t*2.45)*.48)+.03;
-        if(Math.sin(t*2.45)<-.85 && Math.random()<dt*3) this.particles.burst(root.position,'#77c8ce',4);
-      } else if(id==='rice') {
-        const hop=(t*1.4)%3;
-        root.position.x+=Math.sin(t*1.14)*.41;
-        root.position.z+=Math.cos(t*.83)*.30;
-        root.position.y+=Math.max(0,Math.sin(hop*3))*.22*scale;
-      } else if(id==='octopus' || id.startsWith('wisp')) {
-        root.position.y+=.24+Math.sin(t*2+(id==='wispA'?2:0))*.18*scale;
-        root.position.z+=Math.cos(t*1.1)*.12*scale;
-        if(id==='octopus' && this.luredAt>=0) root.position.z+=.56*(1-Math.exp(-(t-this.luredAt)*2.3));
-      }
-      if(id==='chocolate') {
-        if(this.kickAt) {
-          const elapsed=t-this.kickAt;
-          root.position.copy(this.kickFrom).add(new Vector3(elapsed*3.8,elapsed*3-elapsed*6*elapsed,elapsed*.85));
-          root.rotation.z=-elapsed*13;
-          if(elapsed>.94) this.reveal(id,false);
-        } else {
-          root.position.lerp(new Vector3(1.0,.39,.7),Math.min((t-this.roamingFrom)/6.4,1));
-          root.rotation.z=Math.sin(t*15)*.09;
+      const motion=this.motions.get(id);
+      if(motion) {
+        motion.update(dt,t,this.walkers,(id==='duck'&&this.sleeping));
+        const ground=this.map.getSurfaceY(root.position.x,root.position.z);
+        if(Number.isFinite(ground)) {
+          const lift=Math.max(0,root.position.y-actor.footOffset-ground);
+          const shadowScale=Math.max(.24,1-lift*.55);
+          this.contact.position.set(root.position.x,ground+.009,root.position.z);
+          this.contact.scale.setScalar(shadowScale);
+          this.contact.updateMatrix();
+          this.contacts.setMatrixAt(contactCount++,this.contact.matrix);
+          this.contacts.setColorAt(contactCount-1,this.shadowFade.setRGB(shadowScale,shadowScale,shadowScale));
         }
-      } else {
-        root.rotation.z=Math.sin(t*(this.party?8:2.4)+actor.origin.x)*(.025+(this.party || this.celebrating ? .052:0))*scale;
-        root.rotation.y=id==='catA' ? .27 : id==='catB' ? -.26 : Math.sin(t*1.05)*.11;
+      } else if(id==='wispA' || id==='wispB') {
+        root.position.y=actor.origin.y+.24+Math.sin(t*2+(id==='wispA'?2:0))*.18*scale;
+      } else if(actor.lid) {
+        actor.lid.rotation.x+=((this.chestOpened?-0.83:0)-actor.lid.rotation.x)*Math.min(1,dt*10);
       }
-      const bounce=Math.max(0,(this.effects.get(id)??0)-t)/.53;
-      const idle=this.idleId===id ? Math.max(0,Math.sin(t*3))**8 : 0;
-      root.position.y+=(Math.sin(bounce*Math.PI)*.31+idle*.15)*scale;
-      root.scale.set(1+bounce*.10,1-bounce*.14,1+bounce*.10);
-      if(id==='duck' && this.sleeping) root.rotation.x=.16;
-      else root.rotation.x=0;
-      if (groundActors.includes(id) && !(id==='chocolate' && this.kickAt)) {
-        this.contact.position.set(root.position.x,this.celebrating && index>=0 ? .203 : actor.origin.y-.17,root.position.z);
-        this.contact.updateMatrix();
-        this.contacts.setMatrixAt(contactCount++,this.contact.matrix);
+      if(!motion || !motion.airborne) {
+        const bounce=Math.max(0,(this.effects.get(id)??0)-t)/.53;
+        const idle=this.idleId===id?Math.max(0,Math.sin(t*3))**8:0;
+        if(motion) root.position.y+=(Math.sin(bounce*Math.PI)*.20+idle*.12)*scale;
+        if(id==='bush') root.rotation.z=Math.sin(t*18)*bounce*.13;
       }
-      actor.gaze?.(this.camera.position,t<this.eyeTargetUntil?this.look:null,t,dt);
     }
+    if(this.contacts.instanceColor) this.contacts.instanceColor.needsUpdate=true;
     this.contacts.count=contactCount;
     this.contacts.instanceMatrix.needsUpdate=true;
     if(this.celebrating){

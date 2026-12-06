@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, MeshBasicMaterial, Object3D, Vector3 } from 'three';
+import { Box3, Group, Vector3 } from 'three';
 import { Voxels } from './mesher';
 import { palette as p } from '../config/palette';
 import { anchors, UNIT, type Anchor } from './island';
@@ -7,7 +7,7 @@ const cream = p.cream, dark = '#211a25';
 const unit = .105;
 const eye = (v: Voxels,x: number,y: number,z: number) => v.box(x,y,z,1,1,1,dark);
 
-export type Actor = { root: Group; origin: Vector3; gaze?: (camera: Vector3, look: Vector3 | null, time: number, dt: number) => void };
+export type Actor = { root: Group; origin: Vector3; footOffset:number; radius:number; lid?:Group };
 
 function cat(v: Voxels, coat: string, stripe: string, boss: boolean) {
   v.box(-4,2,-4,9,6,9,coat).box(-3,6,1,7,4,5,coat);
@@ -23,50 +23,15 @@ function cat(v: Voxels, coat: string, stripe: string, boss: boolean) {
   }
 }
 
-function catEyes(root: Group, phase: number): Actor['gaze'] {
-  const eyes = new InstancedMesh(new BoxGeometry(1,1,1),new MeshBasicMaterial(),6);
-  const block = new Object3D();
-  const vector = new Vector3();
-  const pupil = new Vector3();
-  eyes.instanceMatrix.setUsage(DynamicDrawUsage);
-  eyes.frustumCulled=false;
-  root.add(eyes);
-  for(const [i,color] of ['#ffda78','#231c26','#fff5d3','#ffda78','#231c26','#fff5d3'].entries()) {
-    eyes.setColorAt(i,new Color(color));
-  }
-  function pixel(index:number,x:number,y:number,z:number,w:number,h:number,d:number) {
-    block.position.set(x,y,z);
-    block.scale.set(w,h,d);
-    block.updateMatrix();
-    eyes.setMatrixAt(index,block.matrix);
-  }
-  return (camera, look, time, dt) => {
-    root.worldToLocal(vector.copy(look ?? camera));
-    vector.y -= .85;
-    vector.normalize();
-    const ease = 1-Math.exp(-13*dt);
-    pupil.x += (vector.x*.049-pupil.x)*ease;
-    pupil.y += (vector.y*.044-pupil.y)*ease;
-    const blink = (time+phase)%5.3 > 5.13 ? .13 : 1;
-    for (const [i,ex] of [-2,2].entries()) {
-      const x=ex*unit,y=8.75*unit,z=.625;
-      pixel(i*3,x,y,z,.18,.18*blink,.067);
-      pixel(i*3+1,x+pupil.x,y+pupil.y*blink,z+.040,.063,.106*blink,.018);
-      pixel(i*3+2,x+pupil.x+.012,y+(pupil.y+.028)*blink,z+.055,.024,.024*blink,.012);
-    }
-    eyes.instanceMatrix.needsUpdate=true;
-  };
-}
-
 export function makeActor(id: Anchor): Actor {
   const v = new Voxels();
   const root = new Group();
   const origin = new Vector3(...anchors[id]).multiplyScalar(UNIT);
-  let gaze: Actor['gaze'];
+  let lid: Group | undefined;
   switch (id) {
     case 'catA': case 'catB': case 'boss':
       cat(v,id==='catA'?'#82738e':id==='catB'?'#bd7540':'#81718e',id==='catB'?'#88502e':'#584960',id==='boss');
-      gaze = catEyes(root,id==='catA'?0:1.7);
+      eye(v,-2,8,6); eye(v,2,8,6);
       break;
     case 'rice':
       v.box(-4,0,-3,9,3,7,cream).box(-3,3,-3,7,2,7,'#fff2dd').box(-2,5,-2,5,2,5,cream)
@@ -75,15 +40,15 @@ export function makeActor(id: Anchor): Actor {
       v.box(-3,3,4,1,1,1,'#d9a5a0').box(3,3,4,1,1,1,'#d9a5a0');
       break;
     case 'octopus':
-      v.box(-3,3,-3,7,5,7,'#abdfca').box(-2,8,-2,5,1,5,'#c1f1df').box(-4,4,-2,9,3,5,p.mint);
-      for (const x of [-3,0,3]) for (const z of [-2,2]) v.box(x,0,z,1,4,2,'#69a892').box(x,0,z+1,1,1,2,p.mint);
+      v.box(-3,3,-3,7,5,7,'#abdfca').box(-2,8,-2,5,1,5,'#c1f1df').box(-4,4,-2,9,3,5,'#7CD9B8');
+      for (const x of [-3,0,3]) for (const z of [-2,2]) v.box(x,0,z,1,4,2,'#69a892').box(x,0,z+1,1,1,2,'#7CD9B8');
       v.box(-3,5,4,2,1,1,'#305c59').box(2,5,4,2,1,1,'#305c59').box(0,4,4,1,1,1,'#e9bea9');
       break;
     case 'bird':
       v.box(-3,1,-3,7,5,7,'#e7a23b').box(-2,5,0,5,3,4,'#f2ba4c').box(-3,5,4,7,2,1,'#594032')
         .box(-1,5,5,3,1,2,'#ed813f').box(-4,2,-2,1,3,5,'#af692f').box(4,2,-2,1,3,5,'#af692f')
         .box(-2,2,-5,4,2,2,'#c97d32').box(-2,8,0,5,1,3,p.gold).box(-1,9,0,3,1,2,p.gold).box(0,10,0,1,1,1,cream);
-      v.box(-2,6,5,1,1,1,cream).box(2,6,5,1,1,1,cream);
+      eye(v,-2,6,5); eye(v,2,6,5);
       break;
     case 'duck':
       v.box(-3,1,-3,7,5,7,'#c4b2d7').box(-3,5,-2,7,5,6,cream).box(-3,6,4,7,2,2,'#df9265')
@@ -94,8 +59,8 @@ export function makeActor(id: Anchor): Actor {
     case 'fish':
       v.box(-4,1,-3,9,4,7,'#5fabc0').box(-3,0,-2,7,1,6,'#a7d7d2').box(-4,2,0,9,3,2,'#394e4f')
         .box(-3,5,-1,7,1,4,'#ef9276').box(-3,6,1,7,1,1,'#ffc0a0').box(-2,2,-5,5,3,2,'#5f83a3')
-        .box(-3,4,4,2,2,1,cream).box(2,4,4,2,2,1,cream).box(-2,2,4,5,1,1,dark)
-        .box(-1,2,5,1,1,1,cream).box(1,2,5,1,1,1,cream).box(0,1,5,1,1,2,p.red);
+        .box(-3,4,4,2,2,1,'#F2E7D3').box(2,4,4,2,2,1,'#F2E7D3').box(-2,2,4,5,1,1,dark)
+        .box(-1,2,5,1,1,1,'#F2E7D3').box(1,2,5,1,1,1,'#F2E7D3').box(0,1,5,1,1,2,p.red);
       eye(v,-2,4,5); eye(v,2,5,5);
       break;
     case 'pinata': {
@@ -108,10 +73,25 @@ export function makeActor(id: Anchor): Actor {
       eye(v,-2,10,6); eye(v,2,10,6);
       break;
     }
-    case 'chocolate':
+    case 'chocolate': case 'chocolateB': case 'sweet':
       v.box(-3,0,-2,7,7,4,p.chocolate).box(-3,0,2,7,2,1,'#9a748a');
       for (const x of [-3,0,2]) for (const y of [3,6]) v.box(x,y,2,2,1,1,'#805039');
-      v.box(-3,5,2,2,1,1,p.red).box(2,5,2,2,1,1,p.red).box(-1,3,2,3,1,1,dark);
+      eye(v,-2,4,2); eye(v,2,4,2);
+      if(id==='sweet') {
+        v.box(-3,3,2,2,1,1,'#C98688').box(2,3,2,2,1,1,'#C98688').box(0,3,2,1,1,1,dark);
+        v.box(-2,10,0,2,1,1,'#D68BA6').box(1,10,0,2,1,1,'#D68BA6')
+          .box(-2,9,0,5,1,1,'#D68BA6').box(-1,8,0,3,1,1,'#D68BA6').box(0,7,0,1,1,1,'#D68BA6');
+      } else {
+        v.box(-3,5,2,2,1,1,p.red).box(2,5,2,2,1,1,p.red).box(-1,3,2,3,1,1,dark);
+      }
+      break;
+    case 'chest':
+      v.box(-2,-2,-2,5,4,5,p.woodShade).box(-2,0,-2,5,1,5,p.wood).box(0,1,3,1,1,1,p.gold);
+      lid=new Group();
+      lid.position.set(0,.16,-.20);
+      lid.add(new Voxels().box(-2,0,0,5,2,5,p.wood).box(-2,0,4,5,1,1,p.woodShade).box(0,0,5,1,1,1,p.gold).mesh(unit));
+      root.add(lid);
+      origin.y=.40;
       break;
     case 'radio':
       v.box(-3,0,-2,7,4,4,'#784d3c').box(-2,1,2,3,2,1,'#302430').box(2,2,2,1,1,1,p.mint).box(2,4,-1,1,3,1,'#baa087');
@@ -130,7 +110,8 @@ export function makeActor(id: Anchor): Actor {
       break;
   }
   root.add(v.mesh(unit));
+  const bounds=new Box3().setFromObject(root);
   root.position.copy(origin);
   root.userData.actor = id;
-  return {root,origin,gaze};
+  return {root,origin,footOffset:-bounds.min.y,radius:Math.max(bounds.max.x,-bounds.min.x,bounds.max.z,-bounds.min.z)*.66,lid};
 }

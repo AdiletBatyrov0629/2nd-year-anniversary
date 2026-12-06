@@ -21,9 +21,13 @@ export function glow(color: string, scale: number, opacity = .55) {
 }
 
 export function shadows(capacity: number) {
-  const plane = new InstancedMesh(new PlaneGeometry(1.75,1.38), new MeshBasicMaterial({
+  const material=new MeshBasicMaterial({
     map: texture, color: '#190e22', transparent:true, opacity:.54, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2
-  }), capacity);
+  });
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','\n#ifdef USE_COLOR\n diffuseColor.a *= vColor.r;\n#endif\n');
+  };
+  const plane = new InstancedMesh(new PlaneGeometry(1.75,1.38),material,capacity);
   plane.instanceMatrix.setUsage(DynamicDrawUsage);
   plane.count=0;
   plane.frustumCulled=false;

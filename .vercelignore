@@ -1,0 +1,6 @@
+refs/
+_refs/
+node_modules/
+dist/
+.vercel/
+*.local

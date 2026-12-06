@@ -20,6 +20,21 @@ export class Voxels {
     return this;
   }
 
+  columnTops() {
+    const tops=new Map<string,Axis>();
+    for(const [[x,y,z]] of this.cells.values()) {
+      const column=x+','+z;
+      const prev=tops.get(column);
+      if(!prev || y>prev[1]) tops.set(column,[x,y,z]);
+    }
+    return tops;
+  }
+
+  merge(other:Voxels) {
+    for(const [key,cell] of other.cells) this.cells.set(key,cell);
+    return this;
+  }
+
   mesh(unit = 1) {
     const positions: number[] = [], normals: number[] = [], colors: number[] = [], indices: number[] = [];
     const color = new Color();

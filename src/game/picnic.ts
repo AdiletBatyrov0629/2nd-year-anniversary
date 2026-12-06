@@ -1,5 +1,9 @@
 import { ACESFilmicToneMapping, OrthographicCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { SoundEngine } from '../audio/soundEngine';
+import { Player } from '../audio/player';
+import type { Station } from '../audio/playlist';
+import { MiniPlayer } from '../ui/miniPlayer';
+import { invaders, isInvader, type Invader } from '../voxel/motion';
 import { story, snacks, type Snack } from '../content/story';
 import { Hud } from '../ui/hud';
 import { palette } from '../config/palette';
@@ -15,14 +19,18 @@ export function createPicnic(root: HTMLElement) {
   const audio=new SoundEngine();
   const hud=new Hud(root,audio);
   const world=new World(hud.stage);
+  const player=new Player();
+  const music=new MiniPlayer(hud.music,player,tune);
+  const invaderClocks=new Map<Invader,number>();
+  let spawnWaves=true, waveNumber=0;
   const coinScene=new Scene();
   const coinCamera=new OrthographicCamera(-1.6,1.6,1.48,-1.48,.1,20);
   coinCamera.position.z=8;
   const collected=new Set<Snack>();
   const wisps=new Set<Anchor>();
   const taps={rice:0,bush:0,duck:0,pinata:0};
-  let started=false, finished=false, picnic=false, chocolate=false, hatched=false;
-  let nextInvader=16, invaderDeadline=0, kicked=0, lastInput=0, stickerUntil=0;
+  let started=false, finished=false, picnic=false, hatched=false;
+  let nextInvader=16, kicked=0, lastInput=0, stickerUntil=0;
   let lastFrame=performance.now(), lastSpark=0;
   const status=hud.coin.querySelector<HTMLElement>('[data-coin-status]')!;
   const choices=hud.coin.querySelector<HTMLElement>('.choices')!;
@@ -89,8 +97,14 @@ export function createPicnic(root: HTMLElement) {
   }
   hud.say(s.author.catA,s.intro[0],0,{label:s.next,run:()=>
     hud.say(s.author.catB,s.intro[1],1,{label:s.begin,run:start})});
-  document.addEventListener('pointerdown',()=>audio.unlock(),{passive:true});
-  document.addEventListener('keydown',()=>audio.unlock(),{passive:true});
+  function unlock(event:Event) {
+    audio.unlock();
+    player.bind(audio.audioContext);
+    if(!(event.target instanceof Element) || !hud.music.contains(event.target)) player.firstGesture();
+  }
+  document.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse') unlock(event);},{passive:true});
+  document.addEventListener('pointerup',unlock,{passive:true,capture:true});
+  document.addEventListener('keydown',unlock,{passive:true});
 
   function openCoin() {
     if(hud.coin.open) return;
@@ -114,28 +128,84 @@ export function createPicnic(root: HTMLElement) {
   });
   hud.letter.addEventListener('close',()=>{picnic=true;});
 
+  function tune(station:Station) {
+    player.tune(station);
+    world.party=station==='radio';
+    say(world.party?s.radioParty:s.radioQuiet,s.author.radio,3);
+  }
+
+  function kick(id:Invader) {
+    if(!invaderClocks.delete(id)) return;
+    world.kickChocolate(id);hud.count(++kicked);
+    if(!invaderClocks.size) nextInvader=world.time+15+Math.random()*3;
+    audio.play('kick');buzz(38);say(s.kicked);
+  }
+
+  function spare(id:Invader) {
+    if(!invaderClocks.has(id)) return false;
+    for(const active of invaderClocks.keys()) world.reveal(active,false);
+    invaderClocks.clear();
+    spawnWaves=false;hud.waves.checked=false;
+    world.spareChocolate();audio.play('catch');say(s.spare.calmed);
+    return true;
+  }
+
+  hud.waves.addEventListener('change',()=>{
+    spawnWaves=hud.waves.checked;
+    if(spawnWaves) nextInvader=world.time+3;
+    else {
+      for(const id of invaderClocks.keys()) world.reveal(id,false);
+      invaderClocks.clear();
+      hud.chocolateChoice();
+    }
+  });
+
+  const ready=()=>started && (!finished||picnic) && !hud.coin.open && !hud.help.open && !hud.letter.open;
+  world.canGrab=ready;
+  world.onInteract=()=>music.close();
   world.onOrbit=()=>{hud.gesture.hidden=true;lastInput=world.time;};
+  world.onMotion=(id,event)=>{
+    lastInput=world.time;
+    if(event==='void' && isInvader(id) && invaderClocks.has(id)) kick(id);
+    else audio.creature(id,event);
+  };
+  world.onDrop=(id,x,z)=>{
+    if(!isInvader(id) || !invaderClocks.has(id)) return false;
+    if(Math.hypot(x,z)<1.55) return spare(id);
+    if(!Number.isFinite(world.map.getSurfaceY(x,z))) {kick(id);return true;}
+    return false;
+  };
   world.onTap=id=>{
-    if(!started || (finished&&!picnic) || hud.coin.open || hud.help.open || hud.letter.open) return;
+    if(!ready()) return;
     lastInput=world.time;
     buzz(12);
-    audio.play('tap');
+    audio.creature(id,'tap');
     if(id==='radio') {
-      world.party=audio.party=!world.party;
-      say(world.party?s.radioParty:s.radioQuiet,s.author.radio,3);
+      tune(world.party?'cozy':'radio');
       world.nudge(id,world.party?palette.mint:palette.gold);
       return;
     }
-    if(id==='chocolate' && chocolate) {
-      chocolate=false; nextInvader=world.time+15+Math.random()*3;
-      world.kickChocolate();hud.count(++kicked);
-      audio.play('kick');buzz(38);say(s.kicked);
+    if(id==='chest') {
+      world.openChest();audio.wood();say(s.chest.line,s.chest.name);
+      return;
+    }
+    if(id==='sweet') {world.nudge(id,'#D99FAD');say(s.spare.friendly);return;}
+    if(isInvader(id)) {
+      if(invaderClocks.has(id)) {
+        const {x,z}=world.actor(id).root.position;
+        if(Math.hypot(x,z)<1.95) {
+          say(s.spare.prompt);
+          hud.chocolateChoice(()=>spare(id),()=>kick(id));
+        } else kick(id);
+      }
+      return;
+    }
+    if(isSnack(id) && collected.has(id)) {
+      world.nudge(id,palette.mint);say(s.snacks[id].picnic,s.snacks[id].name);
       return;
     }
     if(finished) {
-      world.nudge(id,palette.mint);
-      if(isSnack(id)) say(s.snacks[id].picnic,s.snacks[id].name);
-      else if(id==='catA'||id==='catB') say(s.finale.picnic,s.author[id]);
+      if(id==='catA'||id==='catB') {world.nudge(id,palette.mint);say(s.finale.picnic,s.author[id]);}
       return;
     }
     switch(id) {
@@ -189,13 +259,17 @@ export function createPicnic(root: HTMLElement) {
     world.update(ms);
     const t=world.time;
     audio.update();
-    if(started && (!finished||picnic) && !hud.coin.open && !hud.letter.open && !hud.help.open) {
-      if(!chocolate && t>nextInvader) {
-        chocolate=true;invaderDeadline=t+13;world.spawnChocolate();audio.play('alert');
-        if(t-lastInput>2) say(s.chocolate);
+    if(ready()) {
+      for(const [id,deadline] of invaderClocks) {
+        if(world.held(id)) invaderClocks.set(id,t+8);
+        else if(t>deadline) {world.reveal(id,false);invaderClocks.delete(id);hud.chocolateChoice();}
       }
-      if(chocolate && t>invaderDeadline) {
-        chocolate=false;world.reveal('chocolate',false);nextInvader=t+15+Math.random()*3;
+      if(spawnWaves && !invaderClocks.size && t>nextInvader) {
+        const double=++waveNumber>=2 && (waveNumber===3 || Math.random()<.42);
+        world.spawnChocolate(invaders[0]);invaderClocks.set(invaders[0],t+18);
+        if(double) {world.spawnChocolate(invaders[1],invaders[0]);invaderClocks.set(invaders[1],t+18);}
+        nextInvader=t+33;audio.play('alert');
+        if(t-lastInput>2) say(double?s.spare.waves:s.chocolate);
       }
     }
     const pending=idleOrder.find(id=>!collected.has(id));
