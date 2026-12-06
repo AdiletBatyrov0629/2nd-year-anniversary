@@ -29,6 +29,7 @@ export const EMPTY_OUTFIT: Outfit = { hat: 'none', face: 'none', style: 'none', 
 
 export type WardrobeSave = {
   pirateUnlocked: boolean;
+  chestOpenCount?: number;
   outfits: Partial<Record<WardrobeActorId, Outfit>>;
 };
 
@@ -81,6 +82,7 @@ export function loadWardrobeState(): WardrobeSave {
     const parsed = JSON.parse(raw) as Partial<WardrobeSave>;
     return {
       pirateUnlocked: !!parsed.pirateUnlocked,
+      chestOpenCount: typeof parsed.chestOpenCount === 'number' ? parsed.chestOpenCount : 0,
       outfits: parsed.outfits && typeof parsed.outfits === 'object' ? parsed.outfits : {},
     };
   } catch {

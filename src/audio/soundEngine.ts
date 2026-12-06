@@ -4,7 +4,7 @@ const SFX_KEYS = [
   'coin-flip',
   'tnt',
   'meow',
-  'murr_gromche',
+  'cat-ginger',
   'murr_tiho',
   'onigiri',
   'fish',
@@ -29,7 +29,7 @@ const COOLDOWN_MS: Record<SfxKey, number> = {
   'ui-click': 65,
   'pop': 65,
   'meow': 110,
-  'murr_gromche': 120,
+  'cat-ginger': 110,
   'murr_tiho': 150,
   'onigiri': 110,
   'fish': 110,
@@ -66,7 +66,7 @@ const MAX_PER_KEY = 2;
 const MAX_TOTAL_VOICES = 6;
 const STEAL_FADE_SEC = .025;
 const MUTE_FADE_SEC = .22;
-const PURR_FADE_SEC = .25;
+const PURR_FADE_SEC = .22;
 const BLIP_COOLDOWN_MS = 55;
 
 type ActiveVoice = {
@@ -203,7 +203,7 @@ export class SoundEngine {
     if (idx >= 0) this.voices.splice(idx, 1);
   }
 
-  private trigger(key: SfxKey, volume = .72, baseRate = 1) {
+  private trigger(key: SfxKey, volume = .72, baseRate = 1, rateMin = .95, rateMax = 1.06) {
     this.ensureRunning();
     const ctx = this.context;
     if (!ctx || !this.sfxBus || this.muted) return;
@@ -222,7 +222,7 @@ export class SoundEngine {
     const now = ctx.currentTime;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    const rateJitter = .95 + Math.random() * .11;
+    const rateJitter = rateMin + Math.random() * (rateMax - rateMin);
     const volJitter = .92 + Math.random() * .16;
     source.playbackRate.setValueAtTime(Math.max(.55, Math.min(1.65, baseRate * rateJitter)), now);
 
@@ -333,6 +333,28 @@ export class SoundEngine {
     this.trigger('chest', .74, 1.0);
   }
 
+  moonChime(phase: number) {
+    this.ensureRunning();
+    const ctx = this.context;
+    if (!ctx || !this.sfxBus || this.muted) return;
+    const now = ctx.currentTime;
+    const notes = phase === 4 ? [523.25, 659.25, 987.77] : [440, 587.33, 880];
+    notes.forEach((freq, idx) => {
+      const start = now + idx * .055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * (1 + phase * .02), start);
+      gain.gain.setValueAtTime(.0001, start);
+      gain.gain.linearRampToValueAtTime(.055, start + .018);
+      gain.gain.exponentialRampToValueAtTime(.0001, start + .42);
+      osc.connect(gain).connect(this.sfxBus!);
+      osc.onended = () => gain.disconnect();
+      osc.start(start);
+      osc.stop(start + .45);
+    });
+  }
+
   creature(id: string, action: 'tap' | 'grab' | 'land' | 'void' | 'respawn') {
     this.ensureRunning();
     if (action === 'void') { this.trigger('boing', .54, .74); return; }
@@ -346,10 +368,12 @@ export class SoundEngine {
     const baseRate = (CREATURE_RATE[id] ?? 1) * lift;
     switch (id) {
       case 'catA':
-        this.trigger(Math.random() < .5 ? 'meow' : 'murr_gromche', .74, baseRate);
+        // Pharaoh ONLY plays meow.mp3 on short tap (0.90..1.12 pitch); holding plays murr_tiho loop without meow!
+        if (action === 'tap') this.trigger('meow', .76, 1.0, .90, 1.12);
         return;
       case 'catB':
-        this.trigger('meow', .68, baseRate);
+        // Ginger cat uses its own classic cat-ginger.mp3, completely separate from Pharaoh!
+        this.trigger('cat-ginger', .72, baseRate);
         return;
       case 'rice':
         this.trigger('onigiri', .72, baseRate);

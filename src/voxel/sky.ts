@@ -1,6 +1,6 @@
 import {
   BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh,
-  Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, Vector3
+  Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, Sprite, Vector3
 } from 'three';
 import { Voxels } from './mesher';
 import { glow } from './glow';
@@ -8,6 +8,7 @@ import { glow } from './glow';
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 type CloudVoxel = { ix: number; iy: number; iz: number; color: string };
+type CloudState = 'float' | 'inflate' | 'hidden' | 'grow';
 type CloudSpec = {
   angle: number;
   radius: number;
@@ -15,6 +16,11 @@ type CloudSpec = {
   speed: number;
   phase: number;
   voxels: CloudVoxel[];
+  state: CloudState;
+  stateAge: number;
+  hideDur: number;
+  hitMesh: Mesh;
+  center: Vector3;
 };
 
 const CLOUD_SX = .46;
@@ -27,7 +33,6 @@ const midA = '#DCBAC8';
 const bellyA = '#7E648F';
 const bellyB = '#6E5580';
 
-// Build each puffy cloud strictly on a deduplicated integer 3D grid (Set<"x,y,z">) — zero overlapping faces / Z-fighting
 function buildCloudGrid(stamps: [number, number, number, number, number, number, string][]): CloudVoxel[] {
   const seen = new Set<string>();
   const out: CloudVoxel[] = [];
@@ -79,32 +84,96 @@ const cloudTemplates: CloudVoxel[][] = [
   ]),
 ];
 
-const crescentBitmap = [
-  '....###..',
-  '..#####..',
-  '.####....',
-  '###......',
-  '###......',
-  '###......',
-  '.####....',
-  '..#####..',
-  '....###..',
+// 5 charming prebuilt voxel Moon phases (switched via .visible, 0 runtime allocation!)
+const MOON_PHASE_BITMAPS: readonly string[][] = [
+  // 0: Thin crescent (waxing)
+  [
+    '....###..',
+    '..#####..',
+    '.####....',
+    '###......',
+    '###......',
+    '###......',
+    '.####....',
+    '..#####..',
+    '....###..',
+  ],
+  // 1: Half moon
+  [
+    '....##...',
+    '..####...',
+    '.#####...',
+    '######...',
+    '######...',
+    '######...',
+    '.#####...',
+    '..####...',
+    '....##...',
+  ],
+  // 2: Full moon
+  [
+    '..#####..',
+    '.#######.',
+    '#########',
+    '#########',
+    '#########',
+    '#########',
+    '#########',
+    '.#######.',
+    '..#####..',
+  ],
+  // 3: Waning crescent
+  [
+    '..###....',
+    '..#####..',
+    '....####.',
+    '......###',
+    '......###',
+    '......###',
+    '....####.',
+    '..#####..',
+    '..###....',
+  ],
+  // 4: Secret lavender-pink supermoon
+  [
+    '..#####..',
+    '.#######.',
+    '#########',
+    '#########',
+    '#########',
+    '#########',
+    '#########',
+    '.#######.',
+    '..#####..',
+  ],
 ];
 
 type StarSpec = { x: number; y: number; z: number; size: number; speed: number; phase: number; cross: boolean; color: string };
 
 export class SkyBackdrop {
   readonly group = new Group();
+  readonly cloudHits: Mesh[] = [];
+  readonly moonHitMesh: Mesh;
+  readonly moonWorldPos = new Vector3(-1.83, 1.78, -8.96);
+
   private readonly clouds: CloudSpec[] = [];
   private readonly cloudMesh: InstancedMesh;
   private readonly stars: StarSpec[] = [];
   private readonly starMesh: InstancedMesh;
+  private readonly moonAnchor = new Group();
+  private readonly moonMeshes: Mesh[] = [];
+  private readonly moonHalo: Sprite;
+  private moonPhase = 0;
+  private moonPulse = 0;
   private readonly shootMesh: Mesh;
   private readonly shootMat: MeshBasicMaterial;
   private readonly shootStart = new Vector3(-6.2, 5.2, -9.4);
   private readonly shootDir = new Vector3(4.6, -2.1, -1.6);
   private readonly dummy = new Object3D();
   private readonly miniIslands: { mesh: Mesh; baseY: number; phase: number }[] = [];
+
+  onCloudPop?: (pos: Vector3) => void;
+  onCloudRespawn?: (pos: Vector3) => void;
 
   constructor() {
     const rings = [
@@ -115,12 +184,21 @@ export class SkyBackdrop {
       { angle: 4.78, radius: 11.8, y: -1.75, speed: .015, template: 2 },
       { angle: 5.65, radius: 12.4, y: .35, speed: .014, template: 1 },
     ];
+    const hitMat = new MeshBasicMaterial({ visible: false });
+    const hitGeo = new BoxGeometry(3.8, 1.45, 2.2);
     let totalCloudBlocks = 0;
     for (let i = 0; i < rings.length; i++) {
       const r = rings[i];
       const voxels = cloudTemplates[r.template];
       totalCloudBlocks += voxels.length;
-      this.clouds.push({ angle: r.angle, radius: r.radius, y: r.y, speed: r.speed, phase: i * 1.1, voxels });
+      const hitMesh = new Mesh(hitGeo, hitMat);
+      hitMesh.userData.cloudIndex = i;
+      this.group.add(hitMesh);
+      this.cloudHits.push(hitMesh);
+      this.clouds.push({
+        angle: r.angle, radius: r.radius, y: r.y, speed: r.speed, phase: i * 1.1, voxels,
+        state: 'float', stateAge: 0, hideDur: 1.5, hitMesh, center: new Vector3(),
+      });
     }
     this.cloudMesh = new InstancedMesh(
       new BoxGeometry(CLOUD_SX, CLOUD_SY, CLOUD_SZ),
@@ -139,29 +217,42 @@ export class SkyBackdrop {
     if (this.cloudMesh.instanceColor) this.cloudMesh.instanceColor.needsUpdate = true;
     this.group.add(this.cloudMesh);
 
-    // Stylized glowing voxel crescent moon
-    const moonVoxels = new Voxels();
-    crescentBitmap.forEach((row, ry) => {
-      for (let rx = 0; rx < row.length; rx++) {
-        if (row[rx] === '#') {
-          const edge = ry <= 1 || ry >= 7 || rx === 1;
-          moonVoxels.box(rx - 4, 4 - ry, 0, 1, 1, 1, edge ? '#E6C894' : '#F4E3C2');
+    // 5 prebuilt voxel Moon phases inside moonAnchor
+    const moonMat = new MeshBasicMaterial({ vertexColors: true });
+    MOON_PHASE_BITMAPS.forEach((bitmap, phaseIdx) => {
+      const mv = new Voxels();
+      const isSuper = phaseIdx === 4;
+      const isFull = phaseIdx === 2;
+      bitmap.forEach((row, ry) => {
+        for (let rx = 0; rx < row.length; rx++) {
+          if (row[rx] !== '#') continue;
+          const crater = (isFull || isSuper) && ((rx === 2 && ry === 3) || (rx === 6 && ry === 5) || (rx === 5 && ry === 2));
+          const edge = ry <= 1 || ry >= 7 || rx === 0 || rx === 8;
+          const col = isSuper
+            ? (crater ? '#D58DC9' : edge ? '#E8A8DA' : '#FBD2EC')
+            : isFull
+              ? (crater ? '#DFC086' : edge ? '#EDD29B' : '#FFF4D6')
+              : (edge ? '#E6C894' : '#F4E3C2');
+          mv.box(rx - 4, 4 - ry, 0, 1, 1, 1, col);
         }
-      }
+      });
+      const mesh = new Mesh(mv.mesh(isSuper ? .22 : .20).geometry, moonMat);
+      mesh.visible = phaseIdx === 0;
+      this.moonMeshes.push(mesh);
+      this.moonAnchor.add(mesh);
     });
-    const moonGeo = moonVoxels.mesh(.20).geometry;
-    const moon = new Mesh(moonGeo, new MeshBasicMaterial({ vertexColors: true }));
-    const moonAnchor = new Group();
-    moonAnchor.position.set(-1.83, 1.78, -8.96);
-    moonAnchor.lookAt(9, 7.6, 13);
-    const halo = glow('#F3D39E', 4.4, .34);
-    halo.position.set(0, 0, -.3);
-    moonAnchor.add(halo, moon);
-    this.group.add(moonAnchor);
 
-    // Twinkling pixel stars & crosses in the upper sky around the moon
+    this.moonAnchor.position.copy(this.moonWorldPos);
+    this.moonAnchor.lookAt(9, 7.6, 13);
+    this.moonHalo = glow('#F3D39E', 4.4, .34);
+    this.moonHalo.position.set(0, 0, -.3);
+    this.moonHitMesh = new Mesh(new BoxGeometry(2.3, 2.3, .8), hitMat);
+    this.moonHitMesh.userData.moon = true;
+    this.moonAnchor.add(this.moonHalo, this.moonHitMesh);
+    this.group.add(this.moonAnchor);
+
+    // Twinkling pixel stars & crosses around the moon
     const starSeeds: [number, number, number, number, boolean][] = [
-      // Clustered softly around the moon (-1.83, 1.78, -8.96) and upper sky arc
       [-4.1, 3.0, -8.2, .11, true], [-.3, 3.3, -9.8, .12, true], [1.4, 2.2, -10.5, .10, true],
       [-5.6, 2.3, -7.2, .09, false], [-3.2, 4.1, -8.8, .08, false], [2.8, 3.1, -10.8, .09, true],
       [-1.0, .6, -9.6, .08, false], [.6, 1.0, -10.2, .07, false], [-4.8, 1.2, -7.8, .08, false],
@@ -199,14 +290,12 @@ export class SkyBackdrop {
     if (this.starMesh.instanceColor) this.starMesh.instanceColor.needsUpdate = true;
     this.group.add(this.starMesh);
 
-    // Rare delicate shooting star (~every 14s)
     this.shootMat = new MeshBasicMaterial({ color: '#FFF0C8', transparent: true, opacity: 0, depthWrite: false });
     this.shootMesh = new Mesh(new BoxGeometry(.95, .055, .055), this.shootMat);
     this.shootMesh.rotation.set(.15, .32, -.42);
     this.shootMesh.visible = false;
     this.group.add(this.shootMesh);
 
-    // 3 tiny distant floating mini-island silhouettes
     const isleSpecs: [number, number, number, string, string, number][] = [
       [-7.9, -.8, -4.5, '#5D4B66', '#7B7A72', .26],
       [1.7, -5.0, -6.5, '#6A5A74', '#7B7A72', .24],
@@ -227,34 +316,134 @@ export class SkyBackdrop {
     this.update(0, 0);
   }
 
-  update(_dt: number, t: number) {
+  popCloud(index: number): boolean {
+    const cloud = this.clouds[index];
+    if (!cloud || cloud.state !== 'float') return false;
+    cloud.state = 'inflate';
+    cloud.stateAge = 0;
+    return true;
+  }
+
+  cycleMoonPhase(): number {
+    this.moonPhase = (this.moonPhase + 1) % this.moonMeshes.length;
+    this.moonMeshes.forEach((m, i) => { m.visible = i === this.moonPhase; });
+    this.moonPulse = 1;
+    const isSuper = this.moonPhase === 4;
+    const isFull = this.moonPhase === 2;
+    this.moonHalo.material.color.set(isSuper ? '#F2A7D2' : isFull ? '#FFE9A8' : '#F3D39E');
+    this.moonHalo.scale.setScalar(isSuper ? 5.6 : isFull ? 5.1 : 4.4);
+    this.moonHalo.material.opacity = isSuper ? .48 : isFull ? .42 : .34;
+    return this.moonPhase;
+  }
+
+  private pickFreeSkyAngle(skipIndex: number, t: number, motion: number): number {
+    let bestAngle = Math.random() * Math.PI * 2;
+    let bestSep = -1;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const candidate = Math.random() * Math.PI * 2;
+      let minSep = Math.PI;
+      for (let i = 0; i < this.clouds.length; i++) {
+        if (i === skipIndex || this.clouds[i].state === 'hidden') continue;
+        const other = (this.clouds[i].angle + t * this.clouds[i].speed * motion) % (Math.PI * 2);
+        const diff = Math.abs(Math.atan2(Math.sin(candidate - other), Math.cos(candidate - other)));
+        if (diff < minSep) minSep = diff;
+      }
+      if (minSep > bestSep) { bestSep = minSep; bestAngle = candidate; }
+    }
+    return bestAngle;
+  }
+
+  update(dt: number, t: number) {
     const motion = reduced ? .2 : 1;
     let idx = 0;
-    for (const cloud of this.clouds) {
+    for (let ci = 0; ci < this.clouds.length; ci++) {
+      const cloud = this.clouds[ci];
+      let cScale = 1;
+      if (cloud.state === 'inflate') {
+        cloud.stateAge += dt;
+        const prog = Math.min(1, cloud.stateAge / .12);
+        cScale = 1 + prog * .22;
+        if (cloud.stateAge >= .12) {
+          cloud.state = 'hidden';
+          cloud.stateAge = 0;
+          cloud.hideDur = 1.2 + Math.random() * .6;
+          cloud.hitMesh.visible = false;
+          this.onCloudPop?.(cloud.center);
+          cScale = 0;
+        }
+      } else if (cloud.state === 'hidden') {
+        cloud.stateAge += dt;
+        cScale = 0;
+        if (cloud.stateAge >= cloud.hideDur) {
+          const newAngle = this.pickFreeSkyAngle(ci, t, motion);
+          cloud.angle = newAngle - t * cloud.speed * motion;
+          cloud.radius = 11.0 + Math.random() * 2.2;
+          cloud.y = -2.4 + Math.random() * 3.1;
+          cloud.state = 'grow';
+          cloud.stateAge = 0;
+          cloud.hitMesh.visible = true;
+          const nx = Math.cos(newAngle) * cloud.radius;
+          const nz = Math.sin(newAngle) * cloud.radius;
+          cloud.center.set(nx, cloud.y, nz);
+          this.onCloudRespawn?.(cloud.center);
+        }
+      } else if (cloud.state === 'grow') {
+        cloud.stateAge += dt;
+        const prog = Math.min(1, cloud.stateAge / .45);
+        // Smooth spring overshoot 0 -> 1.08 -> 1.0
+        cScale = prog < .7
+          ? (prog / .7) * 1.08
+          : 1.08 - ((prog - .7) / .3) * .08;
+        if (prog >= 1) { cloud.state = 'float'; cScale = 1; }
+      }
+
       const a = cloud.angle + t * cloud.speed * motion;
       const cx = Math.cos(a) * cloud.radius;
       const cz = Math.sin(a) * cloud.radius;
       const cy = cloud.y + Math.sin(t * .45 + cloud.phase) * .16 * motion;
+      cloud.center.set(cx, cy, cz);
       const yaw = Math.atan2(cx, cz);
       const cos = Math.cos(yaw), sin = Math.sin(yaw);
+
+      cloud.hitMesh.position.set(cx, cy, cz);
+      cloud.hitMesh.rotation.set(0, yaw, 0);
+
       for (const b of cloud.voxels) {
-        const dx = b.ix * CLOUD_SX;
-        const dy = b.iy * CLOUD_SY;
-        const dz = b.iz * CLOUD_SZ;
+        if (cScale <= .001) {
+          this.dummy.scale.setScalar(0);
+          this.dummy.updateMatrix();
+          this.cloudMesh.setMatrixAt(idx++, this.dummy.matrix);
+          continue;
+        }
+        const dx = b.ix * CLOUD_SX * cScale;
+        const dy = b.iy * CLOUD_SY * cScale;
+        const dz = b.iz * CLOUD_SZ * cScale;
         this.dummy.position.set(cx + dx * cos + dz * sin, cy + dy, cz - dx * sin + dz * cos);
         this.dummy.rotation.set(0, yaw, 0);
-        this.dummy.scale.setScalar(1);
+        this.dummy.scale.setScalar(cScale);
         this.dummy.updateMatrix();
         this.cloudMesh.setMatrixAt(idx++, this.dummy.matrix);
       }
     }
     this.cloudMesh.instanceMatrix.needsUpdate = true;
 
-    // Twinkling stars around the moon (oriented gently toward initial camera yaw ~0.6 rad)
+    // Moon phase transition pulse
+    if (this.moonPulse > 0) {
+      this.moonPulse = Math.max(0, this.moonPulse - dt * 2.4);
+      const s = 1 + Math.sin(this.moonPulse * Math.PI) * .22;
+      this.moonAnchor.scale.setScalar(s);
+      this.moonAnchor.rotation.z = Math.sin(this.moonPulse * Math.PI * 2) * .18;
+    } else {
+      this.moonAnchor.scale.setScalar(1);
+      this.moonAnchor.rotation.z = 0;
+    }
+
+    // Stars glow slightly brighter during Full Moon (2) or Lavender Supermoon (4)
+    const starBoost = this.moonPhase === 4 ? 1.32 : this.moonPhase === 2 ? 1.18 : 1.0;
     let si = 0;
     for (const st of this.stars) {
       const twinkle = .45 + .55 * Math.sin(t * st.speed * motion + st.phase);
-      const s = st.size * (.6 + .55 * twinkle);
+      const s = st.size * (.6 + .55 * twinkle) * starBoost;
       this.dummy.position.set(st.x, st.y, st.z);
       this.dummy.rotation.set(0, .6, 0);
       if (st.cross) {
@@ -272,7 +461,6 @@ export class SkyBackdrop {
     }
     this.starMesh.instanceMatrix.needsUpdate = true;
 
-    // Rare shooting star every ~14s (duration 0.9s)
     if (!reduced) {
       const cycle = (t + 5) % 14.2;
       if (cycle < .9) {

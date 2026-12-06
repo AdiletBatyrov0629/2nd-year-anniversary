@@ -12,6 +12,19 @@ const sparkVectors: readonly [number, number, string][] = [
   [0, -21, '#EFE5D4'],
 ];
 
+const PIRATE_LINES: readonly [string, string, string][] = [
+  ['ВЫ НАШЛИ', 'ПИРАТСКИЙ ТОКЕН', 'Пиратская треуголка ждёт в Гардеробе'],
+  ['ВЫ (ОПЯТЬ) НАШЛИ', 'ПИРАТСКИЙ ТОКЕН', 'Пиратская треуголка уже давно ждёт в Гардеробе'],
+  ['ВЫ СНОВА НАШЛИ', 'ТОТ ЖЕ САМЫЙ ТОКЕН', 'Нет, второй треуголки там не появилось'],
+  ['ВЫ УПОРНО НАХОДИТЕ', 'ПИРАТСКИЙ ТОКЕН #4', 'Сундук подозревает, что вам просто нравится звук'],
+  ['ВЫ НАШЛИ', 'ЕЩЁ ОДИН ТОКЕН??', 'Серьёзно, кнопка Гардероба прямо наверху'],
+  ['СУНДУК УСТАЛО ВЫДАЛ', 'ПИРАТСКИЙ ТОКЕН', 'Внутри пусто, это просто покрашенная картонка'],
+  ['ВЫ НАШЛИ', 'НИЧЕГО (НО ЗОЛОТОЕ)', 'Поздравляем. Вы официально победили сундук'],
+  ['ВЫ ВСЁ ЕЩЁ ИЩЕТЕ', 'ПИРАТСКИЙ ТОКЕН', 'Треуголка в Гардеробе уже покрылась пылью'],
+  ['ПОСЛЕДНЕЕ ПРЕДУПРЕЖДЕНИЕ', 'ПИРАТСКИЙ ТОКЕН', 'Ещё раз откроешь — сундук обидится'],
+  ['...', 'СУНДУК СМИРИЛСЯ', 'Ладно. Держи бесконечный пиратский респект (и треуголку)'],
+];
+
 export class Hud {
   readonly frame: HTMLElement;
   readonly stage: HTMLElement;
@@ -37,6 +50,7 @@ export class Hud {
   private readonly elapsed: HTMLElement;
   private readonly pirateOverlay: HTMLElement;
   private pirateTimer = 0;
+  private pirateOnHide?: () => void;
   private timer = 0;
 
   constructor(root: HTMLElement, private readonly audio: SoundEngine) {
@@ -62,9 +76,7 @@ export class Hud {
           '</svg></div>' +
           '<div class="pirate-flash" aria-hidden="true"></div>' +
           '<div class="pirate-banner">' +
-            '<svg class="pirate-wing wing-l" viewBox="0 0 42 26" aria-hidden="true"><path fill="#FFE680" d="M42 13L18 4l7 7L0 13l25 2-7 7z"/><path fill="#D99B34" d="M38 13L22 7l4 6-14 0 14 0-4 6z"/></svg>' +
-            '<div class="pirate-copy"><span class="pirate-kicker">ВЫ НАШЛИ</span><strong>ПИРАТСКИЙ ТОКЕН</strong><small data-pirate-sub></small></div>' +
-            '<svg class="pirate-wing wing-r" viewBox="0 0 42 26" aria-hidden="true"><path fill="#FFE680" d="M0 13l24-9-7 7 25 2-25 2 7 7z"/><path fill="#D99B34" d="M4 13l16-6-4 6 14 0-14 0 4 6z"/></svg>' +
+            '<div class="pirate-copy"><span class="pirate-kicker" data-pirate-kicker>ВЫ НАШЛИ</span><strong data-pirate-title>ПИРАТСКИЙ ТОКЕН</strong><small data-pirate-sub></small></div>' +
           '</div>' +
           '<div class="pirate-sparks" aria-hidden="true">' + Array.from({ length: 12 }, (_, i) => '<i style="--i:' + i + '"></i>').join('') + '</div>' +
         '</div>' +
@@ -159,21 +171,31 @@ export class Hud {
     this.kick.onclick = onKick ?? null;
   }
 
-  showPirateToken(firstUnlock: boolean) {
+  showPirateToken(openCount: number, onHide?: () => void) {
     window.clearTimeout(this.pirateTimer);
-    const sub = this.pirateOverlay.querySelector<HTMLElement>('[data-pirate-sub]')!;
-    sub.textContent = firstUnlock ? 'Пиратская треуголка открыта в Гардеробе!' : 'Пиратская треуголка ждёт в Гардеробе';
+    this.pirateOnHide = onHide;
+    const idx = Math.min(PIRATE_LINES.length - 1, Math.max(0, openCount - 1));
+    const [kicker, title, sub] = PIRATE_LINES[idx];
+    this.pirateOverlay.querySelector<HTMLElement>('[data-pirate-kicker]')!.textContent = kicker;
+    this.pirateOverlay.querySelector<HTMLElement>('[data-pirate-title]')!.textContent = title;
+    this.pirateOverlay.querySelector<HTMLElement>('[data-pirate-sub]')!.textContent = sub;
     this.pirateOverlay.hidden = false;
     this.pirateOverlay.classList.remove('active');
     void this.pirateOverlay.offsetWidth;
     this.pirateOverlay.classList.add('active');
-    this.pirateTimer = window.setTimeout(() => this.hidePirateToken(), 3500);
+    this.pirateTimer = window.setTimeout(() => this.hidePirateToken(), 3400);
   }
 
   hidePirateToken() {
     window.clearTimeout(this.pirateTimer);
+    const wasOpen = !this.pirateOverlay.hidden;
     this.pirateOverlay.classList.remove('active');
     this.pirateOverlay.hidden = true;
+    if (wasOpen) {
+      const cb = this.pirateOnHide;
+      this.pirateOnHide = undefined;
+      cb?.();
+    }
   }
 
   markCollected(id: Snack) {

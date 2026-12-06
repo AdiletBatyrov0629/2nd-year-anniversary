@@ -80,12 +80,14 @@ export class WardrobeDrawer {
     return this.state.outfits;
   }
 
-  unlockPirate(): boolean {
+  unlockPirate(): { first: boolean; count: number } {
     const first = !this.state.pirateUnlocked;
     this.state.pirateUnlocked = true;
+    const count = (this.state.chestOpenCount ?? 0) + 1;
+    this.state.chestOpenCount = count;
     saveWardrobeState(this.state);
     if (this.openState) this.renderGrid();
-    return first;
+    return { first, count };
   }
 
   open(initial?: WardrobeActorId) {

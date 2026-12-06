@@ -230,6 +230,7 @@ export class World {
   private steering = false;
   private lastSpark = 0;
   private lastMist = 0;
+  private lastDrop = 0;
   private badFrames = 0;
   private averageMs = 16.7;
   private low = false;
@@ -254,6 +255,9 @@ export class World {
   onFinaleSound?:(kind:'tap'|'catch'|'kick'|'alert'|'land'|'party'|'tnt'|'firework'|'eat'|'burp')=>void;
   onWaterTap?: () => void;
   onMelonBite?: (kind: 'eat' | 'burp' | 'regrown') => void;
+  onHoldChange?: (id: Anchor, holding: boolean) => void;
+  onCloudPop?: () => void;
+  onMoonTap?: (phase: number) => void;
 
   constructor(private readonly mount: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
@@ -321,10 +325,30 @@ export class World {
     this.controls.update();
     new ResizeObserver(()=>this.resize()).observe(mount);
     this.resize();
+    this.pond.onSurge = () => {
+      const burstCount = this.low ? 3 : 6;
+      for (let i = 0; i < burstCount; i++) {
+        this.pond.crestDropOrigin(this.spark);
+        this.particles.droplet(
+          this.spark.x, this.spark.y, this.spark.z,
+          (Math.random() - .5) * .35, .15 + Math.random() * .25, .42 + Math.random() * .38,
+          Math.random() < .5 ? '#C8FAF2' : '#6ED4CE', .06 + Math.random() * .045, .95, 5.8
+        );
+      }
+    };
+    this.sky.onCloudPop = pos => {
+      this.particles.burst(pos, '#F6DFDC', this.low ? 6 : 10, false);
+      this.particles.burst(pos, '#F0CFD2', this.low ? 3 : 4, true);
+      this.onCloudPop?.();
+    };
+    this.sky.onCloudRespawn = pos => {
+      this.particles.burst(pos, p.gold, this.low ? 4 : 7, true);
+    };
     bindGrab(this.renderer.domElement,this.camera,this.controls,(x,y)=>this.pickActor(x,y),
       id=>this.canGrab?.()?this.motions.get(id):undefined,id=>this.onTap?.(id),
       ()=>this.onOrbit?.(),()=>{this.steering=false;this.onInteract?.();},
-      (id,x,z)=>this.onDrop?.(id,x,z)??false);
+      (id,x,z)=>this.onDrop?.(id,x,z)??false,
+      (id,holding)=>this.onHoldChange?.(id,holding));
     let waterTapX=0, waterTapY=0, waterTapT=0;
     this.renderer.domElement.addEventListener('pointerdown',e=>{
       if(!e.isPrimary || e.button!==0) return;
@@ -357,10 +381,27 @@ export class World {
         if(waterHits[0].object===this.pond.mesh) {
           this.splashPond(pt.x,pt.z,1.0);
         } else {
+          this.pond.surge = Math.min(1.25, this.pond.surge + .8);
+          this.pond.onSurge?.();
           this.spark.copy(pt);
           this.particles.burst(this.spark,'#C8FAF2',this.low?5:8,false);
         }
         this.onWaterTap?.();
+        return;
+      }
+      // 3) Interactive 5-phase Moon tap
+      if(this.pick.intersectObject(this.sky.moonHitMesh,false).length) {
+        const phase=this.sky.cycleMoonPhase();
+        const tint=phase===4 ? '#F6B8DC' : '#FFE89A';
+        this.particles.burst(this.sky.moonWorldPos,tint,this.low?7:13,true);
+        this.onMoonTap?.(phase);
+        return;
+      }
+      // 4) Poppable sky clouds tap
+      const cloudHits=this.pick.intersectObjects(this.sky.cloudHits,false);
+      if(cloudHits.length) {
+        const idx=cloudHits[0].object.userData.cloudIndex as number;
+        this.sky.popCloud(idx);
       }
     },{passive:true});
   }
@@ -397,7 +438,8 @@ export class World {
 
   actor(id: Anchor) { return this.actors.get(id)!; }
   held(id:Anchor) {return this.motions.get(id)?.held??false;}
-  openChest() {this.chestOpened=!this.chestOpened;}
+  get chestOpen() { return this.chestOpened; }
+  setChestOpen(open: boolean) { this.chestOpened = open; }
   private motionEffect(id:Anchor,event:MotionEvent) {
     const actor=this.actor(id);
     if(event==='splash') {
@@ -610,9 +652,18 @@ export class World {
       this.particles.burst(this.spark,p.gold,this.low?5:10,true);
       this.onMelonBite?.('regrown');
     }
-    if(t-this.lastMist>(this.low?.55:.28)) {
+    if(t-this.lastDrop>(this.low?.16:.085)) {
+      this.lastDrop=t;
+      this.pond.crestDropOrigin(this.spark);
+      this.particles.droplet(
+        this.spark.x, this.spark.y, this.spark.z,
+        (Math.random() - .5) * .22, -.12, .24 + this.pond.surge * .28 + Math.random() * .16,
+        Math.random() < .55 ? '#B9EEE7' : '#65CAC4', .052 + Math.random() * .038, .92, 5.6
+      );
+    }
+    if(t-this.lastMist>(this.low?.52:.26)) {
       this.lastMist=t;
-      this.particles.burst(this.pond.waterfallSprayOrigin(this.spark),'#D4FBF4',1,true);
+      this.particles.burst(this.pond.bottomMistOrigin(this.spark),'#D4FBF4',1,true);
     }
     this.averageMs+=(ms-this.averageMs)*.06;
     this.badFrames=this.averageMs>22 ? this.badFrames+dt : 0;

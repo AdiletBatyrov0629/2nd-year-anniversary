@@ -3,13 +3,13 @@ import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial,
 type Particle = { at: Vector3; velocity: Vector3; ttl: number; age: number; gravity: number; size: number; color: Color };
 
 export class Particles {
-  private readonly pool: Particle[] = Array.from({ length: 140 }, () => ({
+  private readonly pool: Particle[] = Array.from({ length: 160 }, () => ({
     at: new Vector3(), velocity: new Vector3(), ttl: 0, age: 0, gravity: 0, size: 0, color: new Color()
   }));
   readonly mesh = new InstancedMesh(new BoxGeometry(1,1,1), new MeshBasicMaterial(), this.pool.length);
   private readonly dummy = new Object3D();
   private cursor = 0;
-  limit = 140;
+  limit = 160;
 
   constructor() {
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -28,6 +28,17 @@ export class Particles {
       p.size = .035 + Math.random()*.095;
       p.color.set(tint);
     }
+  }
+
+  droplet(x: number, y: number, z: number, vx: number, vy: number, vz: number, tint: string, size = .075, ttl = .92, gravity = 5.6) {
+    const p = this.pool[this.cursor++ % this.limit];
+    p.at.set(x, y, z);
+    p.velocity.set(vx, vy, vz);
+    p.age = 0;
+    p.ttl = ttl;
+    p.gravity = gravity;
+    p.size = size;
+    p.color.set(tint);
   }
 
   petal(x:number,y:number,z:number,tint:string) {

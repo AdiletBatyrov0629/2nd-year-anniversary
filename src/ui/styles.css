@@ -244,19 +244,18 @@
     transform: translateX(-50%) scaleX(0); opacity: 0; will-change: transform, opacity;
   }
   .pirate-banner {
-    position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 8px;
+    position: relative; z-index: 2; display: flex; align-items: center; justify-content: center;
     margin-top: 4px;
   }
   .pirate-copy {
-    display: grid; justify-items: center; text-align: center; padding: 6px 12px;
-    background: rgba(24, 18, 34, .88); border: 2px solid #F4CC84;
+    display: grid; justify-items: center; text-align: center; padding: 8px 16px;
+    background: rgba(24, 18, 34, .92); border: 2px solid #F4CC84;
     box-shadow: 0 0 0 2px #140F1F, 0 6px 16px rgba(0, 0, 0, .5);
     opacity: 0; transform: scale(.75); will-change: transform, opacity;
   }
   .pirate-kicker { color: #FFF2C2; font-size: 12px; letter-spacing: .16em; text-shadow: 1px 1px #140F1F; }
   .pirate-copy strong { color: #FFD966; font-size: 20px; line-height: 1.05; letter-spacing: .04em; text-shadow: 2px 2px #140F1F; }
-  .pirate-copy small { color: #B8E5D4; font-size: 11px; margin-top: 3px; }
-  .pirate-wing { width: 38px; height: 24px; flex: none; opacity: 0; filter: drop-shadow(0 0 6px rgba(255, 224, 102, .65)); will-change: transform, opacity; }
+  .pirate-copy small { color: #B8E5D4; font-size: 11px; margin-top: 4px; }
   .pirate-sparks { position: absolute; inset: -24px -10px -120px; pointer-events: none; overflow: hidden; }
   .pirate-sparks i {
     position: absolute; top: 24px; left: calc(8% + var(--i) * 7.6%);
@@ -267,8 +266,6 @@
   .pirate-overlay.active .pirate-flash { animation: pirate-flash-run .42s .38s ease-out forwards; }
   .pirate-overlay.active .pirate-sunburst { animation: pirate-sun 2.8s .55s linear forwards; }
   .pirate-overlay.active .pirate-copy { animation: pirate-copy-in 2.75s .62s cubic-bezier(.2, .9, .3, 1) forwards; }
-  .pirate-overlay.active .wing-l { animation: pirate-wing-l 2.65s .68s cubic-bezier(.2, .9, .3, 1) forwards; }
-  .pirate-overlay.active .wing-r { animation: pirate-wing-r 2.65s .68s cubic-bezier(.2, .9, .3, 1) forwards; }
   .pirate-overlay.active .pirate-sparks i {
     animation: pirate-spark-fall 2.1s calc(.65s + var(--i) * 70ms) ease-in forwards;
   }

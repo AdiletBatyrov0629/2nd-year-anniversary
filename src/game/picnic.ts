@@ -40,6 +40,7 @@ export function createPicnic(root: HTMLElement) {
   const wisps = new Set<Anchor>();
   const taps = { rice: 0, bush: 0, duck: 0 };
   let started = false, finished = false, picnic = false, useLucky = false, sweetSpared = false;
+  let chestAutoClose = 0;
   let nextInvader = 16, kicked = 0, lastInput = 0, stickerUntil = 0;
   let lastFrame = performance.now(), lastSpark = 0;
   const status = hud.coin.querySelector<HTMLElement>('[data-coin-status]')!;
@@ -87,17 +88,16 @@ export function createPicnic(root: HTMLElement) {
       if (open && selected) {
         music.close();
         world.setWardrobeFocus(selected);
-        audio.setPurr(selected === 'catA');
       } else {
         world.setWardrobeFocus(undefined);
         audio.setPurr(false);
       }
     },
     onSelectActor: id => {
+      audio.setPurr(false);
       world.setWardrobeFocus(id);
       world.nudge(id, palette.gold);
       audio.creature(id, 'tap');
-      audio.setPurr(id === 'catA');
     },
     onEquip: (id, outfit, spark) => {
       world.applyOutfit(id, outfit);
@@ -262,6 +262,11 @@ export function createPicnic(root: HTMLElement) {
   world.onInteract = () => music.close();
   world.onOrbit = () => { hud.gesture.hidden = true; lastInput = world.time; };
   world.onWaterTap = () => audio.splash();
+  world.onCloudPop = () => audio.play('catch');
+  world.onMoonTap = phase => { lastInput = world.time; audio.moonChime(phase); buzz(10); };
+  world.onHoldChange = (id, holding) => {
+    if (id === 'catA') audio.setPurr(holding);
+  };
   world.onMelonBite = kind => {
     lastInput = world.time;
     if (kind === 'eat') { audio.play('eat'); buzz(10); }
@@ -270,7 +275,7 @@ export function createPicnic(root: HTMLElement) {
   };
   world.onMotion = (id, event) => {
     lastInput = world.time;
-    if (id === 'catA') audio.setPurr(event === 'grab');
+    if (id === 'catA' && event !== 'grab') audio.setPurr(false);
     if (event === 'void' && isInvader(id) && invaderClocks.has(id)) kick(id);
     else if (event === 'splash') audio.splash();
     else audio.creature(id, event);
@@ -290,7 +295,6 @@ export function createPicnic(root: HTMLElement) {
       if ((WARDROBE_ACTORS as readonly string[]).includes(id)) {
         const wid = id as WardrobeActorId;
         world.nudge(wid, palette.gold);
-        if (wid === 'catA') audio.setPurr(true);
       }
       return;
     }
@@ -300,9 +304,17 @@ export function createPicnic(root: HTMLElement) {
       return;
     }
     if (id === 'chest') {
-      world.openChest(); audio.wood(); say(s.chest.line, s.chest.name);
-      const firstUnlock = wardrobe.unlockPirate();
-      hud.showPirateToken(firstUnlock);
+      if (world.chestOpen) return;
+      window.clearTimeout(chestAutoClose);
+      world.setChestOpen(true);
+      audio.wood();
+      say(s.chest.line, s.chest.name);
+      const { count } = wardrobe.unlockPirate();
+      hud.showPirateToken(count, () => {
+        window.clearTimeout(chestAutoClose);
+        world.setChestOpen(false);
+      });
+      chestAutoClose = window.setTimeout(() => world.setChestOpen(false), 1600);
       return;
     }
     if (id === 'sweet') { world.nudge(id, '#D99FAD'); say(nextLine('sweet', s.spare.friendly), s.author.sweet, 4); return; }

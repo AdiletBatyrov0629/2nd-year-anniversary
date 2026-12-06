@@ -182,11 +182,15 @@ export class Player extends EventTarget {
     }
   }
 
-  private play() {
+  private play(retried = false) {
     this.beforePlay?.();
     this.clearPauseTimer();
     const deck = this.current;
-    if (!deck.media.getAttribute('src')) deck.media.src = trackUrl(this.track);
+    const url = trackUrl(this.track);
+    if (deck.media.getAttribute('src') !== url) {
+      deck.media.src = url;
+      deck.media.load();
+    }
     this.error = false;
     this.blocked = false;
     const generation = ++this.generation;
@@ -210,11 +214,17 @@ export class Player extends EventTarget {
         this.notify();
       }
     }).catch((err: unknown) => {
-      if (generation === this.generation) {
-        this.pending = false;
-        this.handleReject(err, deck.media.src);
-        this.notify();
+      if (generation !== this.generation) return;
+      const name = err instanceof DOMException ? err.name : (err as { name?: string })?.name;
+      if (!retried && name !== 'NotAllowedError' && name !== 'AbortError') {
+        deck.media.src = url;
+        deck.media.load();
+        this.play(true);
+        return;
       }
+      this.pending = false;
+      this.handleReject(err, deck.media.src);
+      this.notify();
     });
   }
 
@@ -248,7 +258,9 @@ export class Player extends EventTarget {
     }
 
     const next = this.decks[1 - this.active];
-    next.media.src = trackUrl(playlist[station][index]);
+    const nextUrl = trackUrl(playlist[station][index]);
+    next.media.src = nextUrl;
+    next.media.load();
     next.media.muted = this.muted && !this.context;
     const fadeDur = Math.max(uiFadeSeconds, seconds);
     if (next.gain && this.context) {
