@@ -26,6 +26,7 @@ export function createPicnic(root: HTMLElement) {
   (window as Window & {__audioDiag?:()=>unknown}).__audioDiag=()=>({
     ctxState:audio.state,muted:audio.muted,playing:player.playing,blocked:player.blocked,
     error:player.error,track:player.track.file,time:player.currentTime,duration:player.duration,
+    sfx:audio.sfxStatus,
   });
   const invaderClocks=new Map<Invader,number>();
   let spawnWaves=true, waveNumber=0;
