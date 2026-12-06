@@ -127,6 +127,21 @@
   @keyframes heart-beat { 0%,100% { transform: scale(1); } 18% { transform: scale(1.13); } 32% { transform: scale(1); } 48% { transform: scale(1.08); } 65% { transform: scale(1); } }
   .letter-actions { display: flex; justify-content: center; }
   .letter button { border-color: #E5A95C; color: #F4CC84; }
+  .modal.letter { overflow: visible; }
+  .letter-burst { position: fixed; inset: 0; pointer-events: none; z-index: 9500; overflow: hidden; }
+  .lp {
+    position: absolute; pointer-events: none; opacity: 0; will-change: transform, opacity;
+    animation: lp-float 1.18s cubic-bezier(.18, .82, .32, 1) forwards;
+  }
+  .lp-heart { font-size: 13px; line-height: 1; color: var(--c); text-shadow: 0 0 6px rgba(246, 140, 184, .55); }
+  .lp-spark { width: 5px; height: 5px; background: var(--c); box-shadow: 0 0 6px var(--c); }
+  .lp-petal { width: 7px; height: 4px; background: var(--c); }
+  @keyframes lp-float {
+    0% { opacity: 0; transform: translate(0, 0) scale(.5) rotate(0deg); }
+    18% { opacity: 1; transform: translate(calc(var(--dx) * .35), calc(var(--dy) * .38)) scale(1.05) rotate(12deg); }
+    60% { opacity: .9; transform: translate(calc(var(--dx) * .78 + var(--sway)), calc(var(--dy) * .78)) scale(.95) rotate(-10deg); }
+    100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.45) rotate(18deg); }
+  }
   .fallback { padding: 2rem; }
 
   @media (max-width:460px) {

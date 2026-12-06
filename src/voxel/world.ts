@@ -147,6 +147,11 @@ export class World {
   private readonly walkers:Motion[]=[];
   private readonly pickables:Group[]=[];
   private readonly spark=new Vector3();
+  private readonly dropVel=new Vector3();
+  private readonly campfireHit = new Mesh(new BoxGeometry(1.15, 1.15, 1.15), new MeshBasicMaterial({ visible: false }));
+  private campfireCharge = 0;
+  private campfireHop = 0;
+  private campfireCooldown = 0;
   private nextPetal=0;
   private chestOpened=false;
   private readonly residents=new Set<Anchor>();
@@ -258,6 +263,8 @@ export class World {
   onHoldChange?: (id: Anchor, holding: boolean) => void;
   onCloudPop?: () => void;
   onMoonTap?: (phase: number) => void;
+  onCampfireTap?: () => void;
+  get isFinalePlaying() { return this.finaleShow.playing; }
 
   constructor(private readonly mount: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
@@ -272,8 +279,9 @@ export class World {
     const key=new DirectionalLight('#FFE4C4',1.92);
     key.position.set(4,9,6);
     this.scene.add(key, this.sky.group, this.stage);
+    this.campfireHit.position.set(0, .62, 0);
     this.stage.add(
-      this.terrain.island, this.pond.mesh, this.pond.waterfallGroup, this.particles.mesh, this.finale, this.finaleShow.group,
+      this.terrain.island, this.pond.mesh, this.pond.waterfallGroup, this.campfireHit, this.particles.mesh, this.finale, this.finaleShow.group,
       this.flames.group, this.contacts, ...this.sleepSprites,
       ...this.wispRings.map(r => r.mesh), ...this.arcOrbs.map(o => o.mesh),
       ...this.notePool.map(n => n.sp)
@@ -326,13 +334,13 @@ export class World {
     new ResizeObserver(()=>this.resize()).observe(mount);
     this.resize();
     this.pond.onSurge = () => {
-      const burstCount = this.low ? 3 : 6;
+      const burstCount = this.low ? 4 : 8;
       for (let i = 0; i < burstCount; i++) {
-        this.pond.crestDropOrigin(this.spark);
+        this.pond.crestDropOrigin(this.spark, this.dropVel);
         this.particles.droplet(
           this.spark.x, this.spark.y, this.spark.z,
-          (Math.random() - .5) * .35, .15 + Math.random() * .25, .42 + Math.random() * .38,
-          Math.random() < .5 ? '#C8FAF2' : '#6ED4CE', .06 + Math.random() * .045, .95, 5.8
+          this.dropVel.x * 1.35, .15 + Math.random() * .22, this.dropVel.z * 1.35,
+          Math.random() < .5 ? '#C8FAF2' : '#6ED4CE', .058 + Math.random() * .042, .95, 5.8
         );
       }
     };
@@ -361,6 +369,11 @@ export class World {
       const rect=this.renderer.domElement.getBoundingClientRect();
       this.point.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);
       this.pick.setFromCamera(this.point,this.camera);
+      // 0) Campfire interactive replay trigger (5 taps after first finale)
+      if(this.pick.intersectObject(this.campfireHit,false).length) {
+        this.onCampfireTap?.();
+        return;
+      }
       // 1) Edible watermelon tap
       const melonHits=this.pick.intersectObject(this.terrain.melon.hitMesh,false);
       if(melonHits.length) {
@@ -593,6 +606,36 @@ export class World {
     }
   }
 
+  pulseCampfire(charge: number, peak = false) {
+    this.campfireCharge = peak ? 0 : charge;
+    this.campfireHop = 1;
+    this.campfireCooldown = peak ? 0 : 6.0;
+    this.spark.set(0, .95, 0);
+    this.particles.burst(this.spark, p.gold, peak ? 24 : 8 + charge * 3, true);
+    this.particles.burst(this.spark, '#F68CB8', peak ? 14 : 2 + charge, true);
+  }
+
+  replayFinale() {
+    if (this.finaleShow.playing) return;
+    this.celebrating = true;
+    this.desiredCamera.copy(this.original);
+    this.steering = true;
+    this.particles.burst(new Vector3(0, 1, 0), p.mint, 24, true);
+    this.finaleShow.start({
+      onRocket: () => this.onFinaleSound?.('firework'),
+      onBurst: () => this.onFinaleSound?.('catch'),
+      onFuse: () => this.onFinaleSound?.('alert'),
+      onBoom: () => {
+        this.onFinaleSound?.('tnt');
+        this.shake(.17, .22);
+        this.celebrateHop();
+      },
+      onHeartMeet: () => this.onFinaleSound?.('party'),
+      onDissolve: () => this.onFinaleSound?.('catch'),
+      onComplete: () => { },
+    });
+  }
+
   showFinale(onComplete?:()=>void) {
     this.celebrating=true;
     this.finale.visible=false;
@@ -652,12 +695,12 @@ export class World {
       this.particles.burst(this.spark,p.gold,this.low?5:10,true);
       this.onMelonBite?.('regrown');
     }
-    if(t-this.lastDrop>(this.low?.16:.085)) {
+    if(t-this.lastDrop>(this.low?.14:.075)) {
       this.lastDrop=t;
-      this.pond.crestDropOrigin(this.spark);
+      this.pond.crestDropOrigin(this.spark, this.dropVel);
       this.particles.droplet(
         this.spark.x, this.spark.y, this.spark.z,
-        (Math.random() - .5) * .22, -.12, .24 + this.pond.surge * .28 + Math.random() * .16,
+        this.dropVel.x, this.dropVel.y, this.dropVel.z,
         Math.random() < .55 ? '#B9EEE7' : '#65CAC4', .052 + Math.random() * .038, .92, 5.6
       );
     }
@@ -676,12 +719,18 @@ export class World {
     const scale=reduced ? .20:1;
     this.accent.set(this.party?'#C6AFD5':p.gold);
     this.hot.color.copy(this.accent);
-    this.hot.intensity=15+Math.sin(t*8.1)*1.6+Math.sin(t*14.4)*1.2;
+    if (this.campfireCooldown > 0) {
+      this.campfireCooldown = Math.max(0, this.campfireCooldown - dt);
+      if (this.campfireCooldown === 0) this.campfireCharge = 0;
+    }
+    if (this.campfireHop > 0) this.campfireHop = Math.max(0, this.campfireHop - dt * 3.2);
+    const chargeBoost = 1 + this.campfireCharge * .14 + Math.sin(this.campfireHop * Math.PI) * .36;
+    this.hot.intensity = (15 + this.campfireCharge * 3.2 + Math.sin(this.campfireHop * Math.PI) * 9) + Math.sin(t*8.1)*1.6+Math.sin(t*14.4)*1.2;
     this.lights.forEach((light,index)=>{
       light.material.color.set(this.party ? (index===1 ? p.mint : '#BA9EC7') : p.gold);
       light.material.opacity=.40+Math.sin(t*(this.party?7:3)+index)*.095;
     });
-    this.flames.group.scale.set(1 + Math.sin(t * 6.5) * .04 * scale, .95 + Math.sin(t * 9.2) * .11 * scale, 1 + Math.cos(t * 5.8) * .04 * scale);
+    this.flames.group.scale.set((1 + Math.sin(t * 6.5) * .04 * scale) * (1 + this.campfireCharge * .06), (.95 + Math.sin(t * 9.2) * .11 * scale) * chargeBoost, (1 + Math.cos(t * 5.8) * .04 * scale) * (1 + this.campfireCharge * .06));
     this.flames.mid.scale.y = .95 + Math.sin(t * 11.4 + 1) * .12 * scale;
     this.flames.tip.position.set(Math.sin(t * 7.5) * .025 * scale, Math.sin(t * 13) * .025 * scale, Math.cos(t * 6.4) * .025 * scale);
     this.flames.tip.scale.y = .9 + Math.sin(t * 14.5) * .20 * scale;

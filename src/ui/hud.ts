@@ -12,19 +12,6 @@ const sparkVectors: readonly [number, number, string][] = [
   [0, -21, '#EFE5D4'],
 ];
 
-const PIRATE_LINES: readonly [string, string, string][] = [
-  ['ВЫ НАШЛИ', 'ПИРАТСКИЙ ТОКЕН', 'Пиратская треуголка ждёт в Гардеробе'],
-  ['ВЫ (ОПЯТЬ) НАШЛИ', 'ПИРАТСКИЙ ТОКЕН', 'Пиратская треуголка уже давно ждёт в Гардеробе'],
-  ['ВЫ СНОВА НАШЛИ', 'ТОТ ЖЕ САМЫЙ ТОКЕН', 'Нет, второй треуголки там не появилось'],
-  ['ВЫ УПОРНО НАХОДИТЕ', 'ПИРАТСКИЙ ТОКЕН #4', 'Сундук подозревает, что вам просто нравится звук'],
-  ['ВЫ НАШЛИ', 'ЕЩЁ ОДИН ТОКЕН??', 'Серьёзно, кнопка Гардероба прямо наверху'],
-  ['СУНДУК УСТАЛО ВЫДАЛ', 'ПИРАТСКИЙ ТОКЕН', 'Внутри пусто, это просто покрашенная картонка'],
-  ['ВЫ НАШЛИ', 'НИЧЕГО (НО ЗОЛОТОЕ)', 'Поздравляем. Вы официально победили сундук'],
-  ['ВЫ ВСЁ ЕЩЁ ИЩЕТЕ', 'ПИРАТСКИЙ ТОКЕН', 'Треуголка в Гардеробе уже покрылась пылью'],
-  ['ПОСЛЕДНЕЕ ПРЕДУПРЕЖДЕНИЕ', 'ПИРАТСКИЙ ТОКЕН', 'Ещё раз откроешь — сундук обидится'],
-  ['...', 'СУНДУК СМИРИЛСЯ', 'Ладно. Держи бесконечный пиратский респект (и треуголку)'],
-];
-
 export class Hud {
   readonly frame: HTMLElement;
   readonly stage: HTMLElement;
@@ -109,7 +96,7 @@ export class Hud {
     mute.addEventListener('click', () => { audio.toggle(); updateSound(); });
     find('[data-ui=help]').addEventListener('click', () => { audio.play('tap'); this.help.showModal(); });
     find('[data-ui=close]').addEventListener('click', () => this.help.close());
-    this.letterButton.addEventListener('click', () => this.letter.showModal());
+    this.letterButton.addEventListener('click', () => this.openLetter());
     find('[data-stay]').addEventListener('click', () => this.letter.close());
     this.coin.addEventListener('cancel', e => e.preventDefault());
 
@@ -171,11 +158,53 @@ export class Hud {
     this.kick.onclick = onKick ?? null;
   }
 
+  openLetter() {
+    if (!this.letter.open) this.letter.showModal();
+    this.spawnLetterParticles();
+  }
+
+  private spawnLetterParticles() {
+    const layer = document.createElement('div');
+    layer.className = 'letter-burst';
+    layer.setAttribute('aria-hidden', 'true');
+    const items: { kind: 'heart' | 'spark' | 'petal'; color: string; sx: number; sy: number; dx: number; dy: number; sway: number; delay: number }[] = [
+      { kind: 'heart', color: '#F68CB8', sx: 22, sy: 34, dx: -54, dy: -82, sway: -12, delay: 0 },
+      { kind: 'heart', color: '#FFB8D4', sx: 78, sy: 32, dx: 58, dy: -88, sway: 14, delay: 40 },
+      { kind: 'heart', color: '#F68CB8', sx: 50, sy: 26, dx: -8, dy: -98, sway: 10, delay: 80 },
+      { kind: 'heart', color: '#F68CB8', sx: 18, sy: 56, dx: -68, dy: -46, sway: -10, delay: 110 },
+      { kind: 'heart', color: '#FFB8D4', sx: 82, sy: 54, dx: 70, dy: -52, sway: 12, delay: 70 },
+      { kind: 'spark', color: '#F4CC84', sx: 30, sy: 28, dx: -36, dy: -94, sway: 8, delay: 20 },
+      { kind: 'spark', color: '#FFF0B8', sx: 70, sy: 28, dx: 38, dy: -96, sway: -8, delay: 60 },
+      { kind: 'spark', color: '#F4CC84', sx: 14, sy: 44, dx: -62, dy: -66, sway: 10, delay: 90 },
+      { kind: 'spark', color: '#FFF0B8', sx: 86, sy: 44, dx: 64, dy: -68, sway: -10, delay: 50 },
+      { kind: 'spark', color: '#F4CC84', sx: 42, sy: 24, dx: -18, dy: -84, sway: -9, delay: 120 },
+      { kind: 'spark', color: '#FFE394', sx: 58, sy: 24, dx: 22, dy: -86, sway: 9, delay: 30 },
+      { kind: 'petal', color: '#F3AFCB', sx: 26, sy: 62, dx: -52, dy: -38, sway: 16, delay: 65 },
+      { kind: 'petal', color: '#FAD3E3', sx: 74, sy: 62, dx: 54, dy: -42, sway: -16, delay: 95 },
+      { kind: 'petal', color: '#F3AFCB', sx: 50, sy: 66, dx: 12, dy: -58, sway: 14, delay: 130 },
+    ];
+    for (const it of items) {
+      const el = document.createElement('span');
+      el.className = 'lp lp-' + it.kind;
+      el.style.left = it.sx + '%';
+      el.style.top = it.sy + '%';
+      el.style.setProperty('--dx', it.dx + 'px');
+      el.style.setProperty('--dy', it.dy + 'px');
+      el.style.setProperty('--sway', it.sway + 'px');
+      el.style.setProperty('--c', it.color);
+      el.style.animationDelay = it.delay + 'ms';
+      if (it.kind === 'heart') el.textContent = '♥';
+      layer.append(el);
+    }
+    this.letter.append(layer);
+    window.setTimeout(() => layer.remove(), 1450);
+  }
+
   showPirateToken(openCount: number, onHide?: () => void) {
     window.clearTimeout(this.pirateTimer);
     this.pirateOnHide = onHide;
-    const idx = Math.min(PIRATE_LINES.length - 1, Math.max(0, openCount - 1));
-    const [kicker, title, sub] = PIRATE_LINES[idx];
+    const idx = Math.min(s.pirateTokenLines.length - 1, Math.max(0, openCount - 1));
+    const [kicker, title, sub] = s.pirateTokenLines[idx];
     this.pirateOverlay.querySelector<HTMLElement>('[data-pirate-kicker]')!.textContent = kicker;
     this.pirateOverlay.querySelector<HTMLElement>('[data-pirate-title]')!.textContent = title;
     this.pirateOverlay.querySelector<HTMLElement>('[data-pirate-sub]')!.textContent = sub;

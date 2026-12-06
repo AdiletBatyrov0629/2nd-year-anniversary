@@ -314,7 +314,7 @@ export class SoundEngine {
       case 'tap': this.trigger('ui-click', .56, 1.0); break;
       case 'catch': this.trigger('pop', .72, 1.14); break;
       case 'kick': this.trigger('boing', .74, .96); break;
-      case 'alert': this.trigger('pop', .52, .74); break;
+      case 'alert': this.trigger('pop', .50, .94); break;
       case 'flip': this.trigger('coin-flip', .86, 1.0); break;
       case 'land': this.trigger('ui-click', .62, .64); break;
       case 'party': this.trigger('firework', .78, 1.04); break;
@@ -331,6 +331,72 @@ export class SoundEngine {
 
   wood() {
     this.trigger('chest', .74, 1.0);
+  }
+
+  playWispChime() {
+    this.ensureRunning();
+    const ctx = this.context;
+    if (!ctx || !this.sfxBus || this.muted) return;
+    const now = ctx.currentTime;
+    const freqs = [783.99, 1046.5];
+    freqs.forEach((f, i) => {
+      const t = now + i * .045;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f * (.97 + Math.random() * .06), t);
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.linearRampToValueAtTime(.075, t + .012);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + .32);
+      osc.connect(gain).connect(this.sfxBus!);
+      osc.onended = () => gain.disconnect();
+      osc.start(t);
+      osc.stop(t + .35);
+    });
+  }
+
+  campfireChime(level: number) {
+    this.ensureRunning();
+    const ctx = this.context;
+    if (!ctx || !this.sfxBus || this.muted) return;
+    const scale = [523.25, 587.33, 659.25, 783.99, 1046.5];
+    const base = scale[Math.min(scale.length - 1, Math.max(0, level - 1))];
+    const now = ctx.currentTime;
+    const notes = level >= 5 ? [base, base * 1.25, base * 1.5] : [base, base * 1.5];
+    notes.forEach((f, i) => {
+      const t = now + i * .04;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.linearRampToValueAtTime(level >= 5 ? .095 : .07, t + .01);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + (level >= 5 ? .48 : .28));
+      osc.connect(gain).connect(this.sfxBus!);
+      osc.onended = () => gain.disconnect();
+      osc.start(t);
+      osc.stop(t + .52);
+    });
+  }
+
+  private playUnicornSparkle() {
+    const ctx = this.context;
+    if (!ctx || !this.sfxBus || this.muted) return;
+    const now = ctx.currentTime;
+    [987.77, 1318.5].forEach((f, i) => {
+      const t = now + i * .04;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.linearRampToValueAtTime(.048, t + .01);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + .22);
+      osc.connect(gain).connect(this.sfxBus!);
+      osc.onended = () => gain.disconnect();
+      osc.start(t);
+      osc.stop(t + .25);
+    });
   }
 
   moonChime(phase: number) {
@@ -391,10 +457,22 @@ export class SoundEngine {
         this.trigger('duck', .72, baseRate);
         return;
       case 'boss':
+        // Bright sparkly magical unicorn bounce (1.22..1.35) + gentle sparkle shimmer
+        this.trigger('boing', .60, 1.0, 1.22, 1.35);
+        this.playUnicornSparkle();
+        return;
       case 'sweet':
+        // Warm gentle high pop (1.15..1.25)
+        this.trigger('pop', .62, 1.0, 1.15, 1.25);
+        return;
       case 'chocolate':
       case 'chocolateB':
-        this.trigger(action === 'grab' ? 'boing' : 'pop', .66, baseRate);
+        // Playful crisp pop (0.88..0.96), no spooky low ghast groan!
+        this.trigger('pop', .64, 1.0, .88, .96);
+        return;
+      case 'wispA':
+      case 'wispB':
+        this.playWispChime();
         return;
       default:
         if (action === 'tap') this.trigger('ui-click', .54, 1.0);

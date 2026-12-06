@@ -41,6 +41,7 @@ export function createPicnic(root: HTMLElement) {
   const taps = { rice: 0, bush: 0, duck: 0 };
   let started = false, finished = false, picnic = false, useLucky = false, sweetSpared = false;
   let chestAutoClose = 0;
+  let campfireTaps = 0, campfireLastAt = 0;
   let nextInvader = 16, kicked = 0, lastInput = 0, stickerUntil = 0;
   let lastFrame = performance.now(), lastSpark = 0;
   const status = hud.coin.querySelector<HTMLElement>('[data-coin-status]')!;
@@ -125,7 +126,7 @@ export function createPicnic(root: HTMLElement) {
     hud.gesture.hidden = true;
     say(s.finale.picnic);
     audio.play('party');
-    world.showFinale(() => { if (!hud.letter.open) hud.letter.showModal(); });
+    world.showFinale(() => { if (!hud.letter.open) hud.openLetter(); });
   }
 
   function collect(id: Snack) {
@@ -262,8 +263,26 @@ export function createPicnic(root: HTMLElement) {
   world.onInteract = () => music.close();
   world.onOrbit = () => { hud.gesture.hidden = true; lastInput = world.time; };
   world.onWaterTap = () => audio.splash();
-  world.onCloudPop = () => audio.play('catch');
+  world.onCloudPop = () => audio.playWispChime();
   world.onMoonTap = phase => { lastInput = world.time; audio.moonChime(phase); buzz(10); };
+  world.onCampfireTap = () => {
+    if (!ready() || !finished || wardrobe.isOpen || world.isFinalePlaying) return;
+    lastInput = world.time;
+    if (world.time - campfireLastAt > 6.0) campfireTaps = 0;
+    campfireLastAt = world.time;
+    campfireTaps++;
+    if (campfireTaps >= 5) {
+      campfireTaps = 0;
+      buzz(28);
+      audio.campfireChime(5);
+      world.pulseCampfire(5, true);
+      world.replayFinale();
+    } else {
+      buzz(10);
+      audio.campfireChime(campfireTaps);
+      world.pulseCampfire(campfireTaps, false);
+    }
+  };
   world.onHoldChange = (id, holding) => {
     if (id === 'catA') audio.setPurr(holding);
   };

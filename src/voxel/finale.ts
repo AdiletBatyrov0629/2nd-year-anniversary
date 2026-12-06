@@ -172,6 +172,7 @@ export class FinaleShow {
   private heartMet = false;
   private heartDissolved = false;
   private completed = false;
+  get playing() { return this.active && !this.completed; }
   private drawSparkAccum = 0;
   private callbacks?: FinaleCallbacks;
 

@@ -160,6 +160,8 @@ export class SkyBackdrop {
   private readonly cloudMesh: InstancedMesh;
   private readonly stars: StarSpec[] = [];
   private readonly starMesh: InstancedMesh;
+  private readonly starBaseColor = new Color();
+  private readonly starTmpColor = new Color();
   private readonly moonAnchor = new Group();
   private readonly moonMeshes: Mesh[] = [];
   private readonly moonHalo: Sprite;
@@ -251,7 +253,7 @@ export class SkyBackdrop {
     this.moonAnchor.add(this.moonHalo, this.moonHitMesh);
     this.group.add(this.moonAnchor);
 
-    // Twinkling pixel stars & crosses around the moon
+    // Living background starfield (32 stars with async twinkle + subtle slow sky drift)
     const starSeeds: [number, number, number, number, boolean][] = [
       [-4.1, 3.0, -8.2, .11, true], [-.3, 3.3, -9.8, .12, true], [1.4, 2.2, -10.5, .10, true],
       [-5.6, 2.3, -7.2, .09, false], [-3.2, 4.1, -8.8, .08, false], [2.8, 3.1, -10.8, .09, true],
@@ -261,8 +263,11 @@ export class SkyBackdrop {
       [-.8, 4.5, -9.9, .08, false], [-5.2, 4.0, -7.5, .07, false], [1.9, 3.8, -10.9, .07, false],
       [-9.2, 1.9, -4.4, .09, true], [-3.6, 1.8, -8.5, .06, false], [.1, 2.6, -10.1, .06, false],
       [2.1, 1.5, -10.6, .07, false], [-6.1, 3.1, -6.9, .07, false], [-1.7, 3.8, -9.4, .08, true],
+      [-10.2, 3.4, -3.2, .09, false], [5.4, 3.3, -11.2, .09, true], [6.2, 1.4, -10.4, .07, false],
+      [-8.6, 4.8, -4.6, .08, false], [4.8, 4.4, -11.5, .08, false], [-2.9, .5, -8.4, .07, false],
+      [7.1, 2.7, -9.6, .08, true], [-11.0, 1.2, -2.5, .07, false],
     ];
-    const starColors = ['#FCE9B8', '#F6C8D8', '#FFF3D4'];
+    const starColors = ['#FCE9B8', '#F6C8D8', '#FFF3D4', '#D9ECFF'];
     let starInstances = 0;
     starSeeds.forEach(([sx, sy, sz, size, cross], i) => {
       starInstances += cross ? 2 : 1;
@@ -438,37 +443,50 @@ export class SkyBackdrop {
       this.moonAnchor.rotation.z = 0;
     }
 
-    // Stars glow slightly brighter during Full Moon (2) or Lavender Supermoon (4)
+    // Living starfield: async per-star brightness + micro-scale twinkle + subtle sky drift (0 allocations)
     const starBoost = this.moonPhase === 4 ? 1.32 : this.moonPhase === 2 ? 1.18 : 1.0;
+    const driftAngle = Math.sin(t * .045) * .055 * motion;
+    const dCos = Math.cos(driftAngle), dSin = Math.sin(driftAngle);
     let si = 0;
     for (const st of this.stars) {
-      const twinkle = .45 + .55 * Math.sin(t * st.speed * motion + st.phase);
-      const s = st.size * (.6 + .55 * twinkle) * starBoost;
-      this.dummy.position.set(st.x, st.y, st.z);
-      this.dummy.rotation.set(0, .6, 0);
+      const wave = .5 + .5 * Math.sin(t * st.speed * motion + st.phase);
+      const twinkle = .35 + .65 * wave * wave;
+      const s = st.size * (.68 + .46 * twinkle) * starBoost;
+      const sx = st.x * dCos - st.z * dSin;
+      const sz = st.x * dSin + st.z * dCos;
+      const sy = st.y + Math.sin(t * .28 + st.phase) * .07 * motion;
+      this.starBaseColor.set(st.color);
+      this.starTmpColor.copy(this.starBaseColor).multiplyScalar(.48 + .65 * twinkle);
+      this.dummy.position.set(sx, sy, sz);
+      this.dummy.rotation.set(0, .6 + driftAngle, 0);
       if (st.cross) {
         this.dummy.scale.set(s * 2.4, s * .65, s * .65);
         this.dummy.updateMatrix();
-        this.starMesh.setMatrixAt(si++, this.dummy.matrix);
+        this.starMesh.setMatrixAt(si, this.dummy.matrix);
+        this.starMesh.setColorAt(si++, this.starTmpColor);
         this.dummy.scale.set(s * .65, s * 2.4, s * .65);
         this.dummy.updateMatrix();
-        this.starMesh.setMatrixAt(si++, this.dummy.matrix);
+        this.starMesh.setMatrixAt(si, this.dummy.matrix);
+        this.starMesh.setColorAt(si++, this.starTmpColor);
       } else {
         this.dummy.scale.set(s, s, s);
         this.dummy.updateMatrix();
-        this.starMesh.setMatrixAt(si++, this.dummy.matrix);
+        this.starMesh.setMatrixAt(si, this.dummy.matrix);
+        this.starMesh.setColorAt(si++, this.starTmpColor);
       }
     }
     this.starMesh.instanceMatrix.needsUpdate = true;
+    if (this.starMesh.instanceColor) this.starMesh.instanceColor.needsUpdate = true;
 
     if (!reduced) {
-      const cycle = (t + 5) % 14.2;
-      if (cycle < .9) {
-        const p = cycle / .9;
+      // Delicate pastel shooting star every ~11.8s (0 allocations)
+      const cycle = (t + 4) % 11.8;
+      if (cycle < .88) {
+        const p = cycle / .88;
         this.shootMesh.visible = true;
         this.shootMesh.position.copy(this.shootStart).addScaledVector(this.shootDir, p);
-        this.shootMat.opacity = Math.sin(p * Math.PI) * .85;
-        this.shootMesh.scale.set(.6 + Math.sin(p * Math.PI) * .8, 1, 1);
+        this.shootMat.opacity = Math.sin(p * Math.PI) * .88;
+        this.shootMesh.scale.set(.6 + Math.sin(p * Math.PI) * .85, 1, 1);
       } else {
         this.shootMesh.visible = false;
       }

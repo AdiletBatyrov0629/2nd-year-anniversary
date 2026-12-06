@@ -201,7 +201,7 @@ export class IslandMap {
       const cell = { x, z, y: (y + .5) * UNIT };
       const cap = solidTop.get(x + ',' + z);
       this.surfaces[index] = (Math.max(cap?.[1] ?? y, y) + .5) * UNIT;
-      if (x >= 6 && z >= 3 && x <= 10 && z <= 7) { this.pond.push(cell); continue; }
+      if (x >= 6 && z >= 3 && x <= 9 && z <= 7) { this.pond.push(cell); continue; }
       if ((cap && cap[1] > y)) continue;
       this.cells[index] = cell;
       this.paths.push(cell);
@@ -234,8 +234,10 @@ export function buildIsland() {
     for (let z = -12; z <= 10; z++) {
       const edge = (x / 12.5) ** 2 + ((z + 1) / 11.5) ** 2;
       const terrace = x >= -12 && x <= -5 && z >= -10 && z <= -6 && !(x <= -11 && z === -10);
-      if (edge > .95 + hash(x, z) * .12 && !terrace) continue;
-      const pond = (x >= 6 && z >= 3 && x <= 10 && z <= 7) || (x >= 7 && x <= 9 && z === 8);
+      const pond = x >= 6 && x <= 9 && z >= 3 && z <= 7;
+      // Keep both open cliff faces of the pond corner (z > 7 along x=6..9, and x > 9 along z=4..7) completely open for the two-sided waterfall!
+      if ((x >= 6 && x <= 9 && z > 7) || (z >= 4 && z <= 7 && x > 9)) continue;
+      if (edge > .95 + hash(x, z) * .12 && !terrace && !pond) continue;
       const ridge = z < -5 && x > -5 && x < 7;
       const top = terrace ? 0 : pond ? -3 : ridge ? (z < -6 ? 2 : 1) : edge > .72 ? -1 : 0;
       const depth = Math.round(2 + (1 - Math.min(edge, .98)) * 6 + hash(z, x) * 2);

@@ -44,11 +44,11 @@ export class Motion {
   get airborne() {return this.held||this.phase==='FALLING';}
 
   private inPond(x:number,z:number) {
-    return x>=5.6*UNIT && x<=10.4*UNIT && z>=2.6*UNIT && z<=7.4*UNIT;
+    return x>=5.6*UNIT && x<=9.4*UNIT && z>=2.6*UNIT && z<=7.4*UNIT;
   }
 
   private allowed(x:number,z:number) {
-    if(this.fishPond) return x>=6.5*UNIT && x<=9.5*UNIT && z>=3.5*UNIT && z<=6.5*UNIT && this.map.getSurfaceY(x,z)<-.8;
+    if(this.fishPond) return x>=6.2*UNIT && x<=8.8*UNIT && z>=3.4*UNIT && z<=6.6*UNIT && this.map.getSurfaceY(x,z)<-.8;
     if(!this.map.isWalkable(x,z)) return false;
     const r=Math.min(this.actor.radius,.40)*.82;
     for(const [dx,dz] of corners) if(!this.map.isWalkable(x+dx*r,z+dz*r)) return false;
