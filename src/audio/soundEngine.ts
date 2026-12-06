@@ -1,46 +1,17 @@
 const voices = [138, 191, 293, 256, 363, 168, 482, 110];
 
-const pitch: Record<string, number> = {
-  catA: 400, catB: 360, boss: 315, rice: 470, octopus: 590, bird: 720,
-  duck: 205, fish: 290, pinata: 570, sweet: 260, chocolate: 180, chocolateB: 190,
-};
-
-const sfxFiles = {
-  coinFlip: 'coin-flip.mp3',
-  tnt: 'tnt.mp3',
-  meow: 'meow.mp3',
-  chest: 'chest.mp3',
-  boing: 'boing.mp3',
-  splash: 'splash.mp3',
-  firework: 'firework.mp3',
-  pop: 'pop.mp3',
-  uiClick: 'ui-click.mp3',
-  voiceBlip: 'voice-blip.mp3',
-} as const;
-export type SfxName = keyof typeof sfxFiles;
+const pitch: Record<string, number> = { catA: 400, catB: 360, boss: 315, rice: 470, octopus: 590, bird: 720, duck: 205, fish: 290, pinata: 570, sweet: 260, chocolate: 180, chocolateB: 190 };
 
 export class SoundEngine {
   private context?: AudioContext;
   private master?: GainNode;
   private noise?: AudioBuffer;
   private drone?: { output: GainNode; sources: OscillatorNode[] };
-  private readonly buffers = new Map<SfxName, AudioBuffer>();
-  private readonly failed = new Set<SfxName>();
-  private loading?: Promise<void>;
   private nextCrackle = 0;
-  private lastBlipTime = 0;
 
   muted = false;
   get audioContext() { return this.context; }
   get state(): AudioContextState | 'uninitialized' { return this.context?.state ?? 'uninitialized'; }
-  get sfxStatus() {
-    return {
-      total: Object.keys(sfxFiles).length,
-      loaded: this.buffers.size,
-      failed: [...this.failed],
-      names: [...this.buffers.keys()],
-    };
-  }
 
   unlock() {
     if (!this.context) {
@@ -57,27 +28,6 @@ export class SoundEngine {
     if (this.context.state !== 'running') {
       void this.context.resume().catch(err => console.warn('[audio] resume failed', err));
     }
-    void this.loadAll();
-  }
-
-  private loadAll() {
-    const ctx = this.context;
-    if (!ctx || this.loading) return this.loading;
-    const entries = Object.entries(sfxFiles) as [SfxName, string][];
-    this.loading = Promise.all(entries.map(async ([name, file]) => {
-      try {
-        const url = new URL('./audio/sfx/' + file, document.baseURI).href;
-        const response = await fetch(url);
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        const data = await response.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(data);
-        this.buffers.set(name, decoded);
-      } catch (err) {
-        this.failed.add(name);
-        console.warn('[sfx] load failed:', name, err);
-      }
-    })).then(() => {});
-    return this.loading;
   }
 
   toggle() {
@@ -88,22 +38,7 @@ export class SoundEngine {
 
   private ensureRunning() {
     if (!this.context) this.unlock();
-    else if (this.context.state !== 'running') void this.context.resume().catch(() => {});
-  }
-
-  private sample(name: SfxName, volume = .72, rate = 1): boolean {
-    this.ensureRunning();
-    if (!this.context || !this.master || this.muted) return false;
-    const buf = this.buffers.get(name);
-    if (!buf) return false;
-    const source = this.context.createBufferSource();
-    const gain = this.context.createGain();
-    source.buffer = buf;
-    source.playbackRate.value = rate;
-    gain.gain.value = volume;
-    source.connect(gain).connect(this.master);
-    source.start();
-    return true;
+    else if (this.context.state !== 'running') void this.context.resume().catch(() => { });
   }
 
   private tone(freq: number, duration: number, volume: number, type: OscillatorType = 'triangle', delay = 0, end = freq) {
@@ -137,12 +72,6 @@ export class SoundEngine {
   }
 
   blip(voice: number, index: number) {
-    this.ensureRunning();
-    if (this.context) {
-      if (this.context.currentTime - this.lastBlipTime < .048) return;
-      this.lastBlipTime = this.context.currentTime;
-    }
-    if (this.sample('voiceBlip', .24, .88 + (voice % 5) * .08 + (index % 3) * .03)) return;
     const f = voices[voice % voices.length] * (1 + (index % 3) * .035);
     this.tone(f, .045, .043, voice % 2 ? 'square' : 'triangle');
   }
@@ -150,32 +79,17 @@ export class SoundEngine {
   play(kind: 'tap' | 'catch' | 'kick' | 'alert' | 'flip' | 'land' | 'party') {
     this.ensureRunning();
     switch (kind) {
-      case 'tap':
-        if (!this.sample('uiClick', .55)) this.tone(265, .09, .09, 'triangle', 0, 420);
-        break;
-      case 'catch':
-        if (!this.sample('pop', .75, 1.05)) [392, 493.88, 587.33, 784].forEach((f, i) => this.tone(f, .33, .11, 'triangle', i * .045));
-        break;
-      case 'kick':
-        if (!this.sample('tnt', .72)) { this.tone(660, .26, .12, 'square', 0, 63); this.crackle(950, .17, .10); }
-        break;
-      case 'alert':
-        this.tone(73, .53, .15, 'sawtooth'); this.tone(77, .57, .09);
-        break;
+      case 'tap': this.tone(265, .09, .09, 'triangle', 0, 420); break;
+      case 'catch': [392, 493.88, 587.33, 784].forEach((f, i) => this.tone(f, .33, .11, 'triangle', i * .045)); break;
+      case 'kick': this.tone(660, .26, .12, 'square', 0, 63); this.crackle(950, .17, .10); break;
+      case 'alert': this.tone(73, .53, .15, 'sawtooth'); this.tone(77, .57, .09); break;
       case 'flip':
-        if (!this.sample('coinFlip', .78)) {
-          this.tone(816, .51, .19, 'sine', 0, 541);
-          this.tone(1777, .32, .10, 'triangle', 0, 1353);
-          this.tone(2471, .29, .07, 'sine', .02, 1960);
-          this.crackle(3100, .26, .05);
-        }
-        break;
-      case 'land':
-        if (!this.sample('boing', .62, .92)) { this.tone(104, .23, .21, 'sine', 0, 48); this.crackle(430, .24, .17); }
-        break;
-      case 'party':
-        if (!this.sample('firework', .85)) [262, 330, 392, 523, 659].forEach((f, i) => this.tone(f, .56, .105, 'triangle', i * .10));
-        break;
+        this.tone(816, .51, .19, 'sine', 0, 541);
+        this.tone(1777, .32, .10, 'triangle', 0, 1353);
+        this.tone(2471, .29, .07, 'sine', .02, 1960);
+        this.crackle(3100, .26, .05); break;
+      case 'land': this.tone(104, .23, .21, 'sine', 0, 48); this.crackle(430, .24, .17); break;
+      case 'party': [262, 330, 392, 523, 659].forEach((f, i) => this.tone(f, .56, .105, 'triangle', i * .10)); break;
     }
   }
 
@@ -219,38 +133,18 @@ export class SoundEngine {
     const f = pitch[id];
     if (!f) { if (action === 'tap') this.play('tap'); return; }
     if (action === 'land') {
-      const ok = (id === 'fish' || id === 'octopus')
-        ? this.sample('splash', .68)
-        : this.sample('boing', .58, id === 'pinata' ? 1.12 : .98);
-      if (ok) return;
       this.tone(f * .6, .23, .14, 'sine', 0, Math.max(46, f * .16));
-      this.crackle(id === 'fish' ? 1180 : 590, .085, .13);
-      return;
+      this.crackle(id === 'fish' ? 1180 : 590, .085, .13); return;
     }
-
-    const lift = action === 'grab' ? 1.08 : 1;
-    let played = false;
-    if (id === 'catA' || id === 'catB' || id === 'boss') {
-      const base = id === 'catA' ? 1.06 : id === 'catB' ? .96 : .86;
-      played = this.sample('meow', .68, base * lift);
-    } else if (id === 'fish' || id === 'octopus') {
-      played = this.sample('splash', .64, action === 'grab' ? 1.12 : 1);
-    } else {
-      const rate = (.9 + (f - 200) / 1400) * (action === 'grab' ? 1.1 : 1);
-      played = this.sample('pop', .66, rate);
-    }
-    if (played) return;
-
-    const synthLift = action === 'grab' ? 1.25 : 1;
+    const lift = action === 'grab' ? 1.25 : 1;
     if (id === 'pinata') this.crackle(1700, .19, .11);
     if (id === 'bird') this.crackle(2150, .080, .055);
-    if (id === 'fish' || id === 'octopus') this.tone(f * 1.5 * synthLift, .12, .065, 'sine', .09, f * .83);
-    this.tone(f * synthLift, id === 'duck' ? .13 : .19, .11, id === 'duck' ? 'sawtooth' : 'triangle', 0, f * (id === 'rice' ? 1.65 : .63));
+    if (id === 'fish' || id === 'octopus') this.tone(f * 1.5 * lift, .12, .065, 'sine', .09, f * .83);
+    this.tone(f * lift, id === 'duck' ? .13 : .19, .11, id === 'duck' ? 'sawtooth' : 'triangle', 0, f * (id === 'rice' ? 1.65 : .63));
   }
 
   wood() {
     this.ensureRunning();
-    if (this.sample('chest', .75)) return;
     this.crackle(460, .15, .12);
     this.tone(95, .16, .11, 'triangle', 0, 69);
   }
