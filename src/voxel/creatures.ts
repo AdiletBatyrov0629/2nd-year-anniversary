@@ -18,6 +18,43 @@ function cat(v: Voxels, coat: string, stripe: string) {
   v.box(0,7,6,1,1,1,'#e896a4');
 }
 
+function tabbyCat(v: Voxels) {
+  const base = '#8E7F6E', sand = '#A3927E', darkStripe = '#3A302A', midStripe = '#4D3F36';
+  const creamFace = '#E6DDD0', ochreBridge = '#B88354', terraNose = '#B86B5E', earInner = '#C9A397', pawDark = '#2C2522';
+  // Body: warm taupe-beige base with sandy mid-flanks & soft cream chest
+  v.box(-4,2,-4,9,6,9,base).box(-4,3,-3,9,3,7,sand).box(-2,2,4,5,4,1,creamFace);
+  // Transverse tiger stripes across back & flanks + dark dorsal spine
+  v.box(0,7,-4,1,1,5,darkStripe);
+  for (const z of [-3,-1,1]) {
+    v.box(-3,7,z,7,1,1,darkStripe)
+      .box(-4,4,z,1,4,1,midStripe).box(4,4,z,1,4,1,midStripe);
+  }
+  // Legs with dark paw tips/pads and striped upper legs
+  for (const x of [-3,2]) for (const z of [-3,2]) {
+    v.box(x,0,z,2,1,2,pawDark).box(x,1,z,2,1,2,sand).box(x,2,z,2,1,2,midStripe);
+  }
+  // Striped tabby tail with dark charcoal tip
+  v.box(3,3,-6,2,2,3,base).box(3,4,-6,2,1,1,darkStripe)
+    .box(3,5,-6,2,4,2,sand).box(3,6,-6,2,1,2,darkStripe).box(3,8,-6,2,1,2,midStripe)
+    .box(1,8,-5,4,2,2,base).box(1,8,-5,2,2,2,darkStripe);
+  // Head (y=6..10, z=1..5) with warm sandy cheeks
+  v.box(-3,6,1,7,5,5,base).box(-3,6,5,7,3,1,sand);
+  // Iconic tabby "M" forehead stripes & crown stripes
+  v.box(-2,9,5,1,2,1,darkStripe).box(0,9,5,1,2,1,darkStripe).box(2,9,5,1,2,1,darkStripe)
+    .box(-1,10,5,1,1,1,midStripe).box(1,10,5,1,1,1,midStripe)
+    .box(-2,10,1,1,1,4,midStripe).box(0,10,1,1,1,4,darkStripe).box(2,10,1,1,1,4,midStripe)
+    .box(-3,7,3,1,1,2,midStripe).box(3,7,3,1,1,2,midStripe);
+  // Soft light-cream eye rims/eyelids & gentle cream chin (no white bar in mouth)
+  v.box(-3,8,5,1,1,1,creamFace).box(-1,8,5,1,1,1,creamFace).box(-2,7,5,1,1,1,creamFace)
+    .box(1,8,5,1,1,1,creamFace).box(3,8,5,1,1,1,creamFace).box(2,7,5,1,1,1,creamFace)
+    .box(-1,6,5,3,1,1,creamFace);
+  // Warm rufous-ochre nose bridge & terracotta-pink nose tip
+  v.box(0,8,5,1,2,1,ochreBridge).box(0,8,6,1,1,1,ochreBridge).box(0,7,6,1,1,1,terraNose);
+  // Standing ears: dark-brown outer rim + soft beige-pink inner ear
+  v.box(-3,11,2,2,3,2,midStripe).box(-3,13,2,2,1,2,darkStripe).box(-2,11,3,1,2,1,earInner)
+    .box(2,11,2,2,3,2,midStripe).box(2,13,2,2,1,2,darkStripe).box(2,11,3,1,2,1,earInner);
+}
+
 function makeMaxiTeaBottle() {
   const s = .052;
   const body = new Voxels();
@@ -48,8 +85,12 @@ export function makeActor(id: Anchor): Actor {
   const origin = new Vector3(...anchors[id]).multiplyScalar(UNIT);
   let lid: Group | undefined;
   switch (id) {
-    case 'catA': case 'catB':
-      cat(v,id==='catA'?'#82738e':'#bd7540',id==='catB'?'#88502e':'#584960');
+    case 'catA':
+      tabbyCat(v);
+      eye(v,-2,8,6); eye(v,2,8,6);
+      break;
+    case 'catB':
+      cat(v,'#bd7540','#88502e');
       eye(v,-2,8,6); eye(v,2,8,6);
       break;
     case 'rice':
