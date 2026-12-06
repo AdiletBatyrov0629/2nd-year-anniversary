@@ -254,9 +254,7 @@ export function buildIsland() {
     }
   }
 
-  for (const [x, z] of [[-2, 0], [-1, -1], [0, -1], [1, -1], [2, 0], [1, 1], [0, 1], [-1, 1]]) {
-    v.box(x, 1, z, 1, 1, 1, hash(x, z) > .5 ? '#B59C8C' : p.lilac);
-  }
+  // Wooden sitting benches around campfire (removed chunky full-height stone wall blocks)
   for (const z of [3, -3]) {
     v.box(-2, 1, z, 5, 1, 1, p.woodShade).box(-2, 1, z, 1, 1, 1, p.wood).box(2, 1, z, 1, 1, 1, p.wood);
   }
@@ -274,20 +272,36 @@ export function buildIsland() {
   const map = new IslandMap(terrain, colliders);
   const island = terrain.merge(v).mesh(UNIT);
 
-  // Cozy Minecraft-style crisscrossed charred logs + glowing embers
+  // Unmistakable cozy voxel campfire: low cobblestone firepit ring, charred ash bed, crisscrossed logs & glowing embers
   const campfire = new Group();
   campfire.position.set(0, .5 * UNIT, 0);
   const logs = new Voxels();
-  logs.box(-6, 0, -3, 13, 2, 2, '#4E3426').box(-6, 0, 2, 13, 2, 2, '#332018')
-    .box(-5, 1, -3, 3, 1, 2, '#332018').box(2, 1, 2, 4, 1, 2, '#4E3426')
-    .box(-3, 2, -6, 2, 2, 13, '#332018').box(2, 2, -6, 2, 2, 13, '#4E3426')
-    .box(-3, 3, 1, 2, 1, 4, '#4E3426').box(2, 3, -5, 2, 1, 3, '#332018');
+  // Low circular cobblestone ring (radius ~7.5 mini-voxels, height 2)
+  const stoneCols = ['#524C5E', '#676174', '#3E394A'];
+  const ringPts: [number, number][] = [
+    [-7, -2], [-7, 0], [-7, 2], [6, -2], [6, 0], [6, 2],
+    [-2, -7], [0, -7], [2, -7], [-2, 6], [0, 6], [2, 6],
+    [-5, -5], [-5, 4], [4, -5], [4, 4],
+  ];
+  ringPts.forEach(([rx, rz], i) => {
+    logs.box(rx, 0, rz, 2, i % 3 === 0 ? 3 : 2, 2, stoneCols[i % stoneCols.length]);
+  });
+  // Dark ash pit center
+  logs.box(-4, 0, -4, 9, 1, 9, '#231A1D');
+  // Crisscrossed wooden campfire logs (distinct bark brown + charred tips)
+  logs.box(-6, 1, -2, 13, 2, 2, '#6E452B').box(-6, 1, 1, 13, 2, 2, '#573420')
+    .box(-2, 1, -6, 2, 2, 13, '#573420').box(1, 1, -6, 2, 2, 13, '#6E452B')
+    // Angled upper teepee log tips leaning inward toward the fire
+    .box(-5, 3, -1, 4, 2, 2, '#7D5134').box(2, 3, 0, 4, 2, 2, '#633D25')
+    .box(-1, 3, -5, 2, 2, 4, '#633D25').box(0, 3, 2, 2, 2, 4, '#7D5134')
+    // Dark charred inner log faces facing the coals
+    .box(-2, 3, -1, 1, 2, 2, '#2D1C18').box(2, 3, 0, 1, 2, 2, '#2D1C18');
   const logMesh = logs.mesh(.068);
   logMesh.position.y = .034;
   const embers = new Voxels();
-  embers.box(-3, 0, -3, 7, 2, 7, '#D9481E')
-    .box(-2, 1, -2, 5, 2, 5, '#F28C28')
-    .box(-1, 2, -1, 3, 1, 3, '#FFB84D');
+  embers.box(-3, 1, -3, 7, 2, 7, '#D93B1A')
+    .box(-2, 2, -2, 5, 2, 5, '#F57B20')
+    .box(-1, 3, -1, 3, 1, 3, '#FFBE4F');
   const emberMesh = new Mesh(embers.mesh(.068).geometry, new MeshBasicMaterial({ vertexColors: true }));
   emberMesh.position.y = .034;
   campfire.add(logMesh, emberMesh);

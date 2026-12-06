@@ -158,14 +158,24 @@ export class World {
   private readonly contact = new Object3D();
   private readonly flames = (() => {
     const group = new Group();
-    group.position.set(0, .34, 0);
-    const s = .065;
+    group.position.set(0, .38, 0);
+    const s = .062;
+    // Sculpted 3-tongue lively campfire flame (central bright spire + 2 licking side tongues)
     const baseV = new Voxels();
-    baseV.box(-3, 0, -3, 7, 2, 7, '#E86320').box(-2, 2, -2, 5, 2, 5, '#F07C24');
+    baseV.box(-2, 0, -2, 5, 2, 5, '#E84A1A')
+      .box(-3, 0, 0, 1, 2, 1, '#F26B1D').box(3, 0, -1, 1, 2, 1, '#F26B1D')
+      .box(0, 0, -3, 1, 2, 1, '#F26B1D').box(-1, 0, 3, 1, 2, 1, '#F26B1D')
+      .box(-2, 2, -2, 5, 2, 5, '#F57F20');
     const midV = new Voxels();
-    midV.box(-2, 3, -2, 5, 2, 5, '#F5A631').box(-1, 5, -1, 3, 2, 3, '#F8BE4A');
+    midV.box(-2, 3, -1, 4, 2, 3, '#FFA329')
+      .box(-1, 5, -1, 3, 2, 3, '#FFC03D')
+      .box(-3, 2, 1, 2, 3, 2, '#F78A22')
+      .box(2, 2, -2, 2, 3, 2, '#F78A22');
     const tipV = new Voxels();
-    tipV.box(-1, 6, -1, 3, 1, 3, '#FFE07D').box(0, 7, 0, 1, 2, 1, '#FFF3B8');
+    tipV.box(-1, 6, 0, 2, 2, 2, '#FFE278')
+      .box(0, 8, 0, 1, 2, 1, '#FFF6C2')
+      .box(-2, 5, 1, 1, 2, 1, '#FFD666')
+      .box(2, 5, -1, 1, 2, 1, '#FFD666');
     const base = new Mesh(baseV.mesh(s).geometry, new MeshBasicMaterial({ vertexColors: true }));
     const mid = new Mesh(midV.mesh(s).geometry, new MeshBasicMaterial({ vertexColors: true }));
     const tip = new Mesh(tipV.mesh(s).geometry, new MeshBasicMaterial({ vertexColors: true }));
@@ -208,7 +218,7 @@ export class World {
   })();
   private arcCursor = 0;
   private readonly noteTextures = [makeNoteTexture(noteSingle), makeNoteTexture(noteDouble)];
-  private readonly notePool = Array.from({ length: 14 }, (_, i) => {
+  private readonly notePool = Array.from({ length: 20 }, (_, i) => {
     const sp = new Sprite(new SpriteMaterial({
       map: this.noteTextures[i % 2],
       color: noteColors[i % noteColors.length],
@@ -623,7 +633,7 @@ export class World {
     this.particles.burst(new Vector3(0, 1, 0), p.mint, 24, true);
     this.finaleShow.start({
       onRocket: () => this.onFinaleSound?.('firework'),
-      onBurst: () => this.onFinaleSound?.('catch'),
+      onBurst: () => this.onFinaleSound?.('firework'),
       onFuse: () => this.onFinaleSound?.('alert'),
       onBoom: () => {
         this.onFinaleSound?.('tnt');
@@ -647,7 +657,7 @@ export class World {
     this.particles.burst(new Vector3(0,1,0),p.mint,28,true);
     this.finaleShow.start({
       onRocket:()=>this.onFinaleSound?.('firework'),
-      onBurst:()=>this.onFinaleSound?.('catch'),
+      onBurst:()=>this.onFinaleSound?.('firework'),
       onFuse:()=>this.onFinaleSound?.('alert'),
       onBoom:()=>{
         this.onFinaleSound?.('tnt');
@@ -924,21 +934,20 @@ export class World {
         this.particles.burst(orb.mesh.position,'#9EF5DC',1,true);
       }
     }
-    if(this.party && !reduced && t>=this.nextNote) {
-      this.nextNote=t+(this.low ? .52:.28);
+    if(this.party && t>=this.nextNote) {
+      this.nextNote=t+(this.low ? .34:.17);
       const entry=this.notePool[this.noteCursor++ % this.notePool.length];
-      let src=this.actor('radio').root.position;
-      if(this.noteCursor%3!==0) {
-        const dancers=this.walkers.filter(m=>m.actor.root.visible && !m.airborne);
-        if(dancers.length) src=dancers[Math.floor(Math.random()*dancers.length)].actor.root.position;
-      }
-      entry.bx=src.x+(Math.random()-.5)*.35;
-      entry.by=src.y+.68+Math.random()*.2;
-      entry.bz=src.z+(Math.random()-.5)*.35;
+      const dancers=this.walkers.filter(m=>m.actor.root.visible && !m.airborne);
+      const src = (this.noteCursor % 5 === 0 || !dancers.length)
+        ? this.actor('radio').root.position
+        : dancers[this.noteCursor % dancers.length].actor.root.position;
+      entry.bx=src.x+(Math.random()-.5)*.38;
+      entry.by=src.y+.72+Math.random()*.22;
+      entry.bz=src.z+(Math.random()-.5)*.38;
       entry.age=0;
-      entry.ttl=1.8;
+      entry.ttl=1.75;
       entry.sp.visible=true;
-      entry.sp.scale.setScalar(.26);
+      entry.sp.scale.setScalar(.28);
     }
     for(const n of this.notePool) {
       if(n.age>=n.ttl) { n.sp.visible=false; continue; }

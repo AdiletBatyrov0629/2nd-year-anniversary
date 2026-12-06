@@ -21,9 +21,9 @@ const SEG_Z = 12;
 // Clearance >= +0.06 outside cliff walls so water NEVER intersects any rock or corner block!
 const WF_OUT = .14;
 const WF_ARCH_ROWS = 4;
-const WF_DROP_ROWS = 10;
+const WF_DROP_ROWS = 11;
 const WF_TOTAL_ROWS = WF_ARCH_ROWS + WF_DROP_ROWS;
-const WF_DROP = 5.1 * UNIT;
+const WF_DROP = 6.7 * UNIT;
 // Open cliff spans: +Z spans x = [5.52..9.50]*UNIT; +X spans z = [3.52..7.50]*UNIT
 const WF_Z_X0 = 5.52 * UNIT;
 const WF_Z_X1 = POND_X1;
@@ -128,17 +128,22 @@ function buildCornerWaterfallSheet(mat: MeshLambertMaterial): FallSheet {
   const crestFoam = new Color('#B9EEE7');
   const c = new Color();
 
+  // Varied organic drop lengths per column (shorter jagged streams at outer edges, longer dramatic tongues in middle/corner)
+  const colDropMult = [
+    .72, .86, 1.04, .92, 1.10, .98, 1.06,
+    1.14, 1.18, 1.12,
+    1.04, .95, 1.08, .90, 1.02, .84, .70,
+  ];
+
   for (let r = 0; r <= WF_TOTAL_ROWS; r++) {
     let push = 0;
-    let y = POND_Y;
+    let vFrac = 0;
     if (r <= WF_ARCH_ROWS) {
       const u = r / WF_ARCH_ROWS; // 0..1
       push = WF_OUT * Math.sin(u * Math.PI * .5);
-      y = POND_Y - (u * u) * .30;
     } else {
-      const v = (r - WF_ARCH_ROWS) / WF_DROP_ROWS;
-      push = WF_OUT + Math.sin(v * Math.PI * .5) * .04;
-      y = POND_Y - .30 - v * (WF_DROP - .30);
+      vFrac = (r - WF_ARCH_ROWS) / WF_DROP_ROWS;
+      push = WF_OUT + Math.sin(vFrac * Math.PI * .5) * .04;
     }
     const vCoord = r / WF_TOTAL_ROWS;
 
@@ -148,6 +153,10 @@ function buildCornerWaterfallSheet(mat: MeshLambertMaterial): FallSheet {
       const uCoord = col / cols;
       const wx = s.ex + s.nx * push;
       const wz = s.ez + s.nz * push;
+      const colDrop = WF_DROP * (colDropMult[col % colDropMult.length] ?? 1);
+      const y = r <= WF_ARCH_ROWS
+        ? POND_Y - ((r / WF_ARCH_ROWS) ** 2) * .30
+        : POND_Y - .30 - vFrac * (colDrop - .30);
 
       baseX[idx] = wx;
       baseY[idx] = y;
@@ -204,6 +213,7 @@ export class PondWater {
   readonly mesh: Mesh;
   readonly waterfallGroup = new Group();
   readonly waterfallHitMesh: Mesh;
+  private readonly pondTex: CanvasTexture;
   private readonly waterfallTex: CanvasTexture;
   private readonly fall: FallSheet;
   private readonly pos: BufferAttribute;
@@ -250,8 +260,16 @@ export class PondWater {
     }
     geom.setAttribute('color', new Float32BufferAttribute(colors, 3));
 
+    const { map, alphaMap } = makeWaterfallMaps();
+    this.waterfallTex = map;
+    // Matching gently scrolling pixel-aqua texture on the main pond surface so it merges seamlessly into the waterfall!
+    this.pondTex = map.clone();
+    this.pondTex.needsUpdate = true;
+    this.pondTex.repeat.set(1.4, 1.4);
+
     const mat = new MeshLambertMaterial({
       vertexColors: true,
+      map: this.pondTex,
       transparent: true,
       opacity: .78,
       depthWrite: false,
@@ -260,8 +278,6 @@ export class PondWater {
     this.mesh.position.set(POND_CX, POND_Y, POND_CZ);
     this.mesh.userData.water = true;
 
-    const { map, alphaMap } = makeWaterfallMaps();
-    this.waterfallTex = map;
     const wfMat = new MeshLambertMaterial({
       vertexColors: true,
       map: this.waterfallTex,
@@ -350,6 +366,8 @@ export class PondWater {
   update(dt: number, t: number) {
     this.surge = Math.max(0, this.surge - dt * .95);
     this.waterfallTex.offset.y = (this.waterfallTex.offset.y + dt * (.85 + this.surge * .55)) % 1;
+    this.pondTex.offset.x = (this.pondTex.offset.x - dt * .14) % 1;
+    this.pondTex.offset.y = (this.pondTex.offset.y - dt * .16) % 1;
 
     for (let i = 0; i < this.ripples.length; i++) {
       const r = this.ripples[i];

@@ -43,8 +43,8 @@ const COOLDOWN_MS: Record<SfxKey, number> = {
   'splash': 110,
   'chest': 110,
   'coin-flip': 160,
-  'tnt': 160,
-  'firework': 160,
+  'tnt': 100,
+  'firework': 80,
 };
 
 const CREATURE_RATE: Record<string, number> = {

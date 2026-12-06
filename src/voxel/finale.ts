@@ -272,12 +272,14 @@ export class FinaleShow {
 
     this.rockets.length = 0;
     const rocketSpecs: [number, number, number, number, number, number, number, string][] = [
-      [0.00, -3.7, .35, -2.2, -3.2, 4.9, -2.6, '#F6A8C8'],
-      [0.48, 3.6, .35, -2.5, 3.1, 5.4, -2.9, '#F4C878'],
-      [0.96, -3.1, .35, 2.2, -2.7, 4.5, 1.8, '#A9E8D6'],
-      [1.48, 3.5, .35, 1.8, 3.0, 5.1, 1.3, '#F6A8C8'],
-      [2.02, -1.2, .45, -4.0, -.9, 5.7, -3.7, '#F4C878'],
-      [2.55, 1.8, .45, -3.8, 1.5, 5.3, -3.4, '#A9E8D6'],
+      [0.00, -3.8, .35, -2.2, -3.2, 5.1, -2.6, '#F6A8C8'],
+      [0.42, 3.7, .35, -2.5, 3.1, 5.5, -2.9, '#F4C878'],
+      [0.84, -3.2, .35, 2.3, -2.7, 4.8, 1.8, '#A9E8D6'],
+      [1.26, 3.6, .35, 1.9, 3.0, 5.3, 1.3, '#F6A8C8'],
+      [1.72, -1.3, .45, -4.1, -.9, 5.8, -3.7, '#F4C878'],
+      [2.16, 1.9, .45, -3.9, 1.5, 5.4, -3.4, '#A9E8D6'],
+      [2.60, -2.6, .40, 3.2, -2.2, 5.2, 2.7, '#FFB8D4'],
+      [3.02, 2.4, .40, 3.1, 2.0, 5.6, 2.6, '#FFE68A'],
     ];
     for (const [launchAt, sx, sy, sz, tx, ty, tz, tint] of rocketSpecs) {
       this.rockets.push({
@@ -312,7 +314,7 @@ export class FinaleShow {
 
   private fireworkSphere(cx: number, cy: number, cz: number, tint: string) {
     const palette = [tint, '#FFF0D8', '#F6A8C8', '#F4C878', '#A9E8D6'];
-    const count = 34;
+    const count = 42;
     for (let i = 0; i < count; i++) {
       // Fibonacci-like 3D sphere directions
       const phi = Math.acos(1 - 2 * (i + .5) / count);
@@ -352,19 +354,8 @@ export class FinaleShow {
     this.elapsed += dt;
     const t = this.elapsed;
 
-    if (reduced) {
-      this.heartGroup.visible = true;
-      this.heartGroup.rotation.y = Math.atan2(camPos.x, camPos.z);
-      this.renderHeartHalves(1);
-      this.labelMat.opacity = Math.min(1, t / .5);
-      this.heartHalo.material.opacity = .35;
-      if (t >= 1.35 && !this.completed) {
-        this.completed = true;
-        this.heartGroup.visible = false;
-        this.callbacks?.onComplete();
-      }
-      return;
-    }
+    // Always play full 3-phase spectacle (Fireworks -> 3 Minecraft TNT -> Glowing Heart) even on Windows reduced-motion!
+    void reduced;
 
     // --- PHASE 1: Fireworks ---
     for (const r of this.rockets) {
