@@ -23,6 +23,7 @@ export function createPicnic(root: HTMLElement) {
   const ensureAudio = () => { audio.unlock(); player.bind(audio.audioContext); };
   player.setUnlock(ensureAudio);
   const music = new MiniPlayer(hud.music, player, tune);
+  player.addEventListener('change', () => { world.party = player.station === 'radio' && player.playing; });
   (window as Window & { __audioDiag?: () => unknown }).__audioDiag = () => ({
     ctxState: audio.state, muted: audio.muted, playing: player.playing, blocked: player.blocked,
     error: player.error, track: player.track.file, time: player.currentTime, duration: player.duration,
@@ -139,6 +140,7 @@ export function createPicnic(root: HTMLElement) {
 
   function tune(station: Station) {
     player.tune(station);
+    if (station === 'radio' && !player.playing) player.toggle();
     world.party = station === 'radio';
     say(world.party ? s.radioParty : s.radioQuiet, s.author.radio, 3);
   }

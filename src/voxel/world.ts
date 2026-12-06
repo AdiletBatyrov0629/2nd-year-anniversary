@@ -57,6 +57,50 @@ function makeSleepTexture() {
   return tex;
 }
 
+function makeNoteTexture(bitmap: readonly string[]) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = 'rgba(27, 22, 38, 0.72)';
+  bitmap.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === '#') ctx.fillRect(x * 2, y * 2, 4, 4);
+    }
+  });
+  ctx.fillStyle = '#FFFFFF';
+  bitmap.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === '#') ctx.fillRect(x * 2 + 1, y * 2 + 1, 2, 2);
+    }
+  });
+  const tex = new CanvasTexture(c);
+  tex.magFilter = NearestFilter;
+  tex.minFilter = NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+const noteSingle = [
+  '...##..',
+  '...###.',
+  '...#.#.',
+  '...#...',
+  '.###...',
+  '####...',
+  '.##....',
+];
+const noteDouble = [
+  '..#####',
+  '..#...#',
+  '..#####',
+  '..#...#',
+  '.##..##',
+  '###.###',
+  '.#...#.',
+];
+const noteColors = ['#F6A8C8', '#A9E8D6', '#F4C878', '#C8B0F0'];
+
 function makePixelRingTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 24;
@@ -157,6 +201,19 @@ export class World {
     });
   })();
   private arcCursor = 0;
+  private readonly noteTextures = [makeNoteTexture(noteSingle), makeNoteTexture(noteDouble)];
+  private readonly notePool = Array.from({ length: 14 }, (_, i) => {
+    const sp = new Sprite(new SpriteMaterial({
+      map: this.noteTextures[i % 2],
+      color: noteColors[i % noteColors.length],
+      transparent: true, opacity: 0, depthWrite: false,
+    }));
+    sp.visible = false;
+    return { sp, bx: 0, by: 0, bz: 0, age: 0, ttl: 0, phase: i * 1.3 };
+  });
+  private noteCursor = 0;
+  private nextNote = 0;
+  private danceMix = 0;
   private readonly accent = new Color();
   private readonly shadowFade=new Color();
   private readonly fitTarget = new Vector3(0,targetY,0);
@@ -205,7 +262,8 @@ export class World {
     this.stage.add(
       this.terrain.island, this.pond.mesh, this.particles.mesh, this.finale, this.finaleShow.group,
       this.flames.group, this.contacts, ...this.sleepSprites,
-      ...this.wispRings.map(r => r.mesh), ...this.arcOrbs.map(o => o.mesh)
+      ...this.wispRings.map(r => r.mesh), ...this.arcOrbs.map(o => o.mesh),
+      ...this.notePool.map(n => n.sp)
     );
     this.hot.position.set(0,1,0);
     this.stage.add(this.hot);
@@ -547,6 +605,7 @@ export class World {
     }
 
     let contactCount=0;
+    this.danceMix += ((this.party ? 1 : 0) - this.danceMix) * Math.min(1, dt * 5.5);
     this.contact.rotation.x=-Math.PI/2;
     for(const [id,actor] of this.actors) {
       const root=actor.root;
@@ -555,6 +614,17 @@ export class World {
       if(motion) {
         const wave=motion.swimming ? this.pond.heightAt(root.position.x,root.position.z,t) : 0;
         motion.update(dt,t,this.walkers,(id==='duck'&&this.sleeping),wave);
+        if(this.danceMix>.01 && !motion.airborne && !motion.swimming) {
+          const beat=t*9.2+(id.charCodeAt(0)%3)*.12;
+          const bounceBeat=Math.abs(Math.sin(beat));
+          root.rotation.z=Math.sin(beat)*.22*this.danceMix*scale;
+          root.rotation.y+=Math.cos(beat)*.11*this.danceMix*scale;
+          root.position.y+=bounceBeat*.14*this.danceMix*scale;
+          const sq=(bounceBeat-.5)*.18*this.danceMix*scale;
+          root.scale.x*=1-sq;
+          root.scale.y*=1+sq;
+          root.scale.z*=1-sq;
+        }
         if(id==='fish' && !this.residents.has('fish') && !motion.airborne && !motion.swimming) {
           const up=this.fishUp();
           if(up!==this.fishWasUp) {
@@ -647,6 +717,31 @@ export class World {
         orb.trailTimer=0;
         this.particles.burst(orb.mesh.position,'#9EF5DC',1,true);
       }
+    }
+    if(this.party && !reduced && t>=this.nextNote) {
+      this.nextNote=t+(this.low ? .52:.28);
+      const entry=this.notePool[this.noteCursor++ % this.notePool.length];
+      let src=this.actor('radio').root.position;
+      if(this.noteCursor%3!==0) {
+        const dancers=this.walkers.filter(m=>m.actor.root.visible && !m.airborne);
+        if(dancers.length) src=dancers[Math.floor(Math.random()*dancers.length)].actor.root.position;
+      }
+      entry.bx=src.x+(Math.random()-.5)*.35;
+      entry.by=src.y+.68+Math.random()*.2;
+      entry.bz=src.z+(Math.random()-.5)*.35;
+      entry.age=0;
+      entry.ttl=1.8;
+      entry.sp.visible=true;
+      entry.sp.scale.setScalar(.26);
+    }
+    for(const n of this.notePool) {
+      if(n.age>=n.ttl) { n.sp.visible=false; continue; }
+      n.age+=dt;
+      const p=n.age/n.ttl;
+      if(p>=1) { n.sp.visible=false; continue; }
+      n.sp.position.set(n.bx+Math.sin(n.age*4.2+n.phase)*.16, n.by+n.age*.64, n.bz);
+      n.sp.scale.setScalar(.24+Math.sin(p*Math.PI)*.09);
+      n.sp.material.opacity=Math.sin(p*Math.PI)*.95;
     }
     this.particles.update(dt);
   }
