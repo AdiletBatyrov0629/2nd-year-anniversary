@@ -11,4 +11,5 @@ const shapes:Record<Snack,string>={
 const svg = (path:string) => '<svg aria-hidden="true" viewBox="0 0 18 18" shape-rendering="crispEdges"><path fill-rule="evenodd" fill="currentColor" d="'+path+'"/></svg>';
 export const snackIcon=(id:Snack)=>svg(shapes[id]);
 export const soundIcon=(muted:boolean)=>svg('M2 6h3l4-4v14l-4-4H2z '+(muted?'M11 6h2v2h2V6h2v2h-2v2h2v2h-2v-2h-2v2h-2v-2h2V8h-2z':'M11 6h2v6h-2z M15 4h2v10h-2z'));
+export const helpIcon=()=>svg('M6 3h6v2h2v4h-2v2h-2v1H8v-3h2V7h2V5H6v2H4V5h2z M8 13h2v2H8z');
 

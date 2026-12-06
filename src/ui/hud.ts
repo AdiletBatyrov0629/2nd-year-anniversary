@@ -1,8 +1,17 @@
 import { story, snacks, type Snack } from '../content/story';
-import { snackIcon, soundIcon } from './icons';
+import { getAnniversaryElapsed } from '../content/time';
+import { helpIcon, snackIcon, soundIcon } from './icons';
 import { SoundEngine } from '../audio/soundEngine';
 
-const s=story;
+const s = story;
+const sparkVectors: readonly [number, number, string][] = [
+  [-16, -14, '#F4CC84'],
+  [16, -13, '#F6A8C8'],
+  [-19, 6, '#B8E5D4'],
+  [18, 8, '#F4CC84'],
+  [0, -21, '#EFE5D4'],
+];
+
 export class Hud {
   readonly stage: HTMLElement;
   readonly marker: HTMLSpanElement;
@@ -13,86 +22,120 @@ export class Hud {
   readonly letter: HTMLDialogElement;
   readonly letterButton: HTMLButtonElement;
   readonly coinView: HTMLElement;
-  readonly music:HTMLElement;
-  readonly waves:HTMLInputElement;
-  private readonly chocolateActions:HTMLElement;
-  private readonly spare:HTMLButtonElement;
-  private readonly kick:HTMLButtonElement;
+  readonly music: HTMLElement;
+  readonly waves: HTMLInputElement;
+  private readonly chocolateActions: HTMLElement;
+  private readonly spare: HTMLButtonElement;
+  private readonly kick: HTMLButtonElement;
   readonly food = new Map<Snack, HTMLButtonElement>();
   private readonly speaker: HTMLElement;
   private readonly line: HTMLElement;
   private readonly next: HTMLButtonElement;
   private readonly expelled: HTMLElement;
+  private readonly elapsed: HTMLElement;
   private timer = 0;
 
   constructor(root: HTMLElement, private readonly audio: SoundEngine) {
-    root.innerHTML='<div class="frame"><header class="banner"><div class="brand"><div class="brand-meta"><span>'+s.layer+'</span><span>'+s.date+'</span></div><h1>'+s.title+'</h1></div><div class="clock"><time datetime="03:11">'+s.time+'</time><span>'+s.years+'</span></div></header>'+
-      '<nav class="tools"><button data-ui="help" aria-label="'+s.help+'">?</button><button data-ui="sound"></button></nav>'+
-      '<nav class="tracker" aria-label="'+s.tracker+'">'+snacks.map(id=>'<button data-snack="'+id+'" aria-label="'+s.snacks[id].name+'" aria-pressed="false">'+snackIcon(id)+'</button>').join('')+'</nav>'+
-      '<div class="music"></div>'+
-      '<div class="stage"><span class="marker" hidden>!</span><span class="sleep" hidden>'+s.zzz+'</span><span class="gesture" hidden><b>↔</b> '+s.gesture+'</span></div>'+
-      '<section class="dialogue"><div class="speaker"></div><p class="line" aria-hidden="true"></p><span class="spoken sr" aria-live="polite"></span><button class="next" hidden></button><div class="chocolate-actions" hidden><button data-spare>' +s.spare.label+'</button><button data-kick>'+s.spare.kick+'</button></div></section>'+
-      '<footer><span class="expelled">'+s.count+' <b>00</b></span><button data-ui="letter" hidden>'+s.finale.open+'</button></footer></div>'+
-      '<dialog class="modal help"><h2>'+s.help+'</h2><ul>'+s.guide.map(([icon,copy])=>'<li><b>'+icon+'</b>'+copy+'</li>').join('')+'</ul><label class="waves"><input type="checkbox" checked> '+s.spare.setting+'</label><button data-ui="close">'+s.close+'</button></dialog>'+
-      '<dialog class="modal coin"><h2>'+s.coin.title+'</h2><div class="coin-view"></div><p data-coin-status aria-live="polite">'+s.coin.choose+'</p><div class="choices"><button data-side="heads">'+s.coin.heads+'</button><button data-side="tails">'+s.coin.tails+'</button></div><button class="lucky" data-lucky>✦ '+s.coin.lucky+'</button><button data-accept hidden>'+s.coin.accept+'</button></dialog>'+
-      '<dialog class="modal letter"><div class="letter-date">'+s.date+' / '+s.time+'</div><h2>'+s.finale.title+'</h2>'+s.finale.letter.map(line=>'<p>'+line+'</p>').join('')+'<button data-stay>'+s.finale.stay+'</button></dialog>';
-    const find=<T extends HTMLElement>(selector:string)=>root.querySelector<T>(selector)!;
-    this.stage=find('.stage'); this.marker=find('.marker'); this.sleep=find('.sleep'); this.gesture=find('.gesture');
-    this.next=find('.next'); this.speaker=find('.speaker'); this.line=find('.line'); this.expelled=find('.expelled b');
-    this.coin=find('.coin'); this.coinView=find('.coin-view'); this.help=find('.help'); this.letter=find('.letter');
-    this.music=find('.music'); this.waves=find('.waves input');
-    this.chocolateActions=find('.chocolate-actions'); this.spare=find('[data-spare]'); this.kick=find('[data-kick]');
-    this.letterButton=find('[data-ui=letter]');
-    for(const id of snacks) this.food.set(id,find('[data-snack='+id+']'));
-    const mute=find<HTMLButtonElement>('[data-ui=sound]');
-    const updateSound=()=>{
-      mute.innerHTML=soundIcon(audio.muted);
-      mute.setAttribute('aria-label',audio.muted?s.soundOn:s.soundOff);
-      mute.setAttribute('aria-pressed',String(!audio.muted));
+    document.title = s.time + ' · ' + s.title;
+    root.innerHTML = '<div class="frame"><header class="banner"><div class="brand"><div class="brand-meta"><span>' + s.date + '</span></div><h1>' + s.title + '</h1></div><div class="clock"><time datetime="' + s.time + '">' + s.time + '</time><span class="elapsed"></span></div></header>' +
+      '<nav class="tools"><button data-ui="help" aria-label="' + s.help + '">' + helpIcon() + '</button><button data-ui="sound"></button></nav>' +
+      '<nav class="tracker" aria-label="' + s.tracker + '">' + snacks.map(id => '<button data-snack="' + id + '" aria-label="' + s.snacks[id].name + '" aria-pressed="false">' + snackIcon(id) + '</button>').join('') + '</nav>' +
+      '<div class="music"></div>' +
+      '<div class="stage"><span class="marker" hidden>!</span><span class="sleep" hidden>' + s.zzz + '</span><span class="gesture" hidden><b>↔</b> ' + s.gesture + '</span></div>' +
+      '<section class="dialogue"><div class="speaker"></div><p class="line" aria-hidden="true"></p><span class="spoken sr" aria-live="polite"></span><button class="next" hidden></button><div class="chocolate-actions" hidden><button data-spare>' + s.spare.label + '</button><button data-kick>' + s.spare.kick + '</button></div></section>' +
+      '<footer><span class="expelled">' + s.count + ' <b>00</b></span><button data-ui="letter" hidden>' + s.finale.open + '</button></footer></div>' +
+      '<dialog class="modal help"><h2>' + s.help + '</h2><ul>' + s.guide.map(([icon, copy]) => '<li><b>' + icon + '</b>' + copy + '</li>').join('') + '</ul><label class="waves"><input type="checkbox" checked> ' + s.spare.setting + '</label><button data-ui="close">' + s.close + '</button></dialog>' +
+      '<dialog class="modal coin"><h2>' + s.coin.title + '</h2><div class="coin-view"></div><p data-coin-status aria-live="polite">' + s.coin.choose + '</p><div class="choices"><button data-side="heads">' + s.coin.heads + '</button><button data-side="tails">' + s.coin.tails + '</button></div><button class="lucky" data-lucky>✦ ' + s.coin.lucky + '</button><button data-accept hidden>' + s.coin.accept + '</button></dialog>' +
+      '<dialog class="modal letter"><div class="letter-date">' + s.date + ' / ' + s.time + '</div><h2>' + s.finale.title + '</h2>' + s.finale.letter.map(line => '<p>' + line + '</p>').join('') + '<button data-stay>' + s.finale.stay + '</button></dialog>';
+    const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+    this.stage = find('.stage'); this.marker = find('.marker'); this.sleep = find('.sleep'); this.gesture = find('.gesture');
+    this.next = find('.next'); this.speaker = find('.speaker'); this.line = find('.line'); this.expelled = find('.expelled b');
+    this.elapsed = find('.clock .elapsed');
+    this.coin = find('.coin'); this.coinView = find('.coin-view'); this.help = find('.help'); this.letter = find('.letter');
+    this.music = find('.music'); this.waves = find('.waves input');
+    this.chocolateActions = find('.chocolate-actions'); this.spare = find('[data-spare]'); this.kick = find('[data-kick]');
+    this.letterButton = find('[data-ui=letter]');
+    for (const id of snacks) this.food.set(id, find('[data-snack=' + id + ']'));
+
+    const syncElapsed = () => { this.elapsed.textContent = getAnniversaryElapsed().text; };
+    syncElapsed();
+    window.setInterval(syncElapsed, 1000);
+
+    const mute = find<HTMLButtonElement>('[data-ui=sound]');
+    const updateSound = () => {
+      mute.innerHTML = soundIcon(audio.muted);
+      mute.setAttribute('aria-label', audio.muted ? s.soundOn : s.soundOff);
+      mute.setAttribute('aria-pressed', String(!audio.muted));
     };
     updateSound();
-    mute.addEventListener('click',()=>{audio.toggle();updateSound();});
-    find('[data-ui=help]').addEventListener('click',()=>{audio.play('tap');this.help.showModal();});
-    find('[data-ui=close]').addEventListener('click',()=>this.help.close());
-    this.letterButton.addEventListener('click',()=>this.letter.showModal());
-    find('[data-stay]').addEventListener('click',()=>this.letter.close());
-    this.coin.addEventListener('cancel',e=>e.preventDefault());
+    mute.addEventListener('click', () => { audio.toggle(); updateSound(); });
+    find('[data-ui=help]').addEventListener('click', () => { audio.play('tap'); this.help.showModal(); });
+    find('[data-ui=close]').addEventListener('click', () => this.help.close());
+    this.letterButton.addEventListener('click', () => this.letter.showModal());
+    find('[data-stay]').addEventListener('click', () => this.letter.close());
+    this.coin.addEventListener('cancel', e => e.preventDefault());
+
+    // Lightweight 5-pixel spark burst on button presses (CSS transform+opacity, 260ms, zero click delay)
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced) {
+      root.addEventListener('pointerdown', event => {
+        if (!(event.target instanceof Element)) return;
+        const btn = event.target.closest('button');
+        if (!btn) return;
+        const x = event.clientX, y = event.clientY;
+        const layer = document.createElement('span');
+        layer.className = 'px-burst';
+        layer.style.left = x + 'px';
+        layer.style.top = y + 'px';
+        for (const [dx, dy, color] of sparkVectors) {
+          const dot = document.createElement('i');
+          dot.className = 'px-spark';
+          dot.style.setProperty('--dx', dx + 'px');
+          dot.style.setProperty('--dy', dy + 'px');
+          dot.style.background = color;
+          layer.append(dot);
+        }
+        document.body.append(layer);
+        const remove = () => layer.remove();
+        layer.addEventListener('animationend', remove, { once: true });
+        window.setTimeout(remove, 320);
+      }, { passive: true });
+    }
   }
 
-  say(name:string,copy:string,voice=0,action?: {label:string; run:()=>void}) {
+  say(name: string, copy: string, voice = 0, action?: { label: string; run: () => void }) {
     this.chocolateChoice();
     window.clearInterval(this.timer);
-    this.speaker.textContent=name;
-    this.line.classList.toggle('em',name===s.author.world||name===s.idle||name===s.chest.name);
-    this.line.textContent='';
-    this.line.parentElement!.querySelector('.spoken')!.textContent=name+' — '+copy;
-    this.next.hidden=!action;
-    this.next.textContent=action?.label??'';
-    this.next.onclick=action ? event=>{event.stopPropagation();action.run();} : null;
-    if(matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      this.line.textContent=copy; return;
+    this.speaker.textContent = name;
+    this.line.textContent = '';
+    this.line.parentElement!.querySelector('.spoken')!.textContent = name + ' — ' + copy;
+    this.next.hidden = !action;
+    this.next.textContent = action?.label ?? '';
+    this.next.onclick = action ? event => { event.stopPropagation(); action.run(); } : null;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.line.textContent = copy; return;
     }
-    let i=0;
-    this.timer=window.setInterval(()=>{
-      this.line.textContent=copy.slice(0,++i);
-      if(copy[i-1]?.trim()) this.audio.blip(voice,i);
-      if(i>=copy.length) window.clearInterval(this.timer);
-    },22);
-    this.line.parentElement!.onclick=()=>{
+    let i = 0;
+    this.timer = window.setInterval(() => {
+      this.line.textContent = copy.slice(0, ++i);
+      if (copy[i - 1]?.trim()) this.audio.blip(voice, i);
+      if (i >= copy.length) window.clearInterval(this.timer);
+    }, 22);
+    this.line.parentElement!.onclick = () => {
       window.clearInterval(this.timer);
-      this.line.textContent=copy;
+      this.line.textContent = copy;
     };
   }
 
-  chocolateChoice(onSpare?:()=>void,onKick?:()=>void) {
-    this.chocolateActions.hidden=!onSpare;
-    this.spare.onclick=onSpare??null;
-    this.kick.onclick=onKick??null;
+  chocolateChoice(onSpare?: () => void, onKick?: () => void) {
+    this.chocolateActions.hidden = !onSpare;
+    this.spare.onclick = onSpare ?? null;
+    this.kick.onclick = onKick ?? null;
   }
 
-  markCollected(id:Snack) {
-    this.food.get(id)!.setAttribute('aria-pressed','true');
+  markCollected(id: Snack) {
+    this.food.get(id)!.setAttribute('aria-pressed', 'true');
   }
 
-  count(value:number) { this.expelled.textContent=String(value).padStart(2,'0'); }
+  count(value: number) { this.expelled.textContent = String(value).padStart(2, '0'); }
 }
