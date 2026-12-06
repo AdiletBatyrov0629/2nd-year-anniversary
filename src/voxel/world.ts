@@ -1,6 +1,7 @@
 import {
-  ACESFilmicToneMapping, Color, DirectionalLight, FogExp2, Group, HemisphereLight,
-  Mesh, Object3D, OrthographicCamera, PointLight, Raycaster, Scene, Vector2, Vector3, WebGLRenderer
+  ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, FogExp2, Group, HemisphereLight,
+  Mesh, MeshBasicMaterial, NearestFilter, Object3D, OrthographicCamera, PointLight, Raycaster,
+  Scene, Sprite, SpriteMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { story } from '../content/story';
@@ -22,7 +23,39 @@ const targetY = -.45;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const inactive:Anchor[]=['boss','bird',...invaders,'sweet'];
 const picnic: Anchor[] = ['rice','octopus','bird','duck','fish','boss'];
-const fireTints = [p.ochre,p.gold,'#cf6730'];
+
+function makeSleepTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 16;
+  const ctx = c.getContext('2d')!;
+  const rows = [
+    '.......',
+    '.#####.',
+    '....##.',
+    '...##..',
+    '..##...',
+    '.##....',
+    '.#####.',
+  ];
+  ctx.fillStyle = '#1B1626';
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === '#') ctx.fillRect(x * 2, y * 2, 4, 4);
+    }
+  });
+  ctx.fillStyle = '#F6EFE2';
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] === '#') ctx.fillRect(x * 2 + 1, y * 2 + 1, 2, 2);
+    }
+  });
+  const tex = new CanvasTexture(c);
+  tex.magFilter = NearestFilter;
+  tex.minFilter = NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
 
 export class World {
   readonly renderer = new WebGLRenderer({alpha:true,antialias:devicePixelRatio<1.5,powerPreference:'high-performance'});
@@ -53,15 +86,27 @@ export class World {
   private readonly residents=new Set<Anchor>();
   private readonly contact = new Object3D();
   private readonly flames = (() => {
-    const voxels = new Voxels();
-    fireTints.forEach((color,index)=>{
-      const x=(index-1)*2,z=(index%2)*3;
-      voxels.box(x-2,0,z-2,5,3,5,color).box(x-1,3,z-1,3,4+index,3,color).box(x,7,z,1,2,1,color);
-    });
-    const mesh=voxels.mesh(.10);
-    mesh.position.y=.42;
-    return mesh;
+    const group = new Group();
+    group.position.set(0, .34, 0);
+    const s = .065;
+    const baseV = new Voxels();
+    baseV.box(-3, 0, -3, 7, 2, 7, '#E86320').box(-2, 2, -2, 5, 2, 5, '#F07C24');
+    const midV = new Voxels();
+    midV.box(-2, 3, -2, 5, 2, 5, '#F5A631').box(-1, 5, -1, 3, 2, 3, '#F8BE4A');
+    const tipV = new Voxels();
+    tipV.box(-1, 6, -1, 3, 1, 3, '#FFE07D').box(0, 7, 0, 1, 2, 1, '#FFF3B8');
+    const base = new Mesh(baseV.mesh(s).geometry, new MeshBasicMaterial({ vertexColors: true }));
+    const mid = new Mesh(midV.mesh(s).geometry, new MeshBasicMaterial({ vertexColors: true }));
+    const tip = new Mesh(tipV.mesh(s).geometry, new MeshBasicMaterial({ vertexColors: true }));
+    group.add(base, mid, tip);
+    return { group, base, mid, tip };
   })();
+  private readonly sleepTex = makeSleepTexture();
+  private readonly sleepSprites = Array.from({ length: 3 }, () => {
+    const sp = new Sprite(new SpriteMaterial({ map: this.sleepTex, transparent: true, opacity: 0, depthWrite: false }));
+    sp.visible = false;
+    return sp;
+  });
   private readonly accent = new Color();
   private readonly shadowFade=new Color();
   private readonly fitTarget = new Vector3(0,targetY,0);
@@ -107,7 +152,7 @@ export class World {
     const key=new DirectionalLight('#FFE4C4',1.92);
     key.position.set(4,9,6);
     this.scene.add(key, this.sky.group, this.stage);
-    this.stage.add(this.terrain.island,this.pond.mesh,this.particles.mesh,this.finale,this.finaleShow.group,this.flames,this.contacts);
+    this.stage.add(this.terrain.island,this.pond.mesh,this.particles.mesh,this.finale,this.finaleShow.group,this.flames.group,this.contacts,...this.sleepSprites);
     this.hot.position.set(0,1,0);
     this.stage.add(this.hot);
     this.lights[0].position.set(0,.96,0);
@@ -369,8 +414,23 @@ export class World {
       light.material.color.set(this.party ? (index===1 ? p.mint : '#BA9EC7') : p.gold);
       light.material.opacity=.40+Math.sin(t*(this.party?7:3)+index)*.095;
     });
-    this.flames.scale.y=.94+Math.sin(t*8)*.12*scale;
-    this.flames.rotation.y=Math.sin(t*4)*.13*scale;
+    this.flames.group.scale.set(1 + Math.sin(t * 6.5) * .04 * scale, .95 + Math.sin(t * 9.2) * .11 * scale, 1 + Math.cos(t * 5.8) * .04 * scale);
+    this.flames.mid.scale.y = .95 + Math.sin(t * 11.4 + 1) * .12 * scale;
+    this.flames.tip.position.set(Math.sin(t * 7.5) * .025 * scale, Math.sin(t * 13) * .025 * scale, Math.cos(t * 6.4) * .025 * scale);
+    this.flames.tip.scale.y = .9 + Math.sin(t * 14.5) * .20 * scale;
+
+    const duckActor = this.actors.get('duck');
+    const showSleep = this.sleeping && !this.celebrating && !!duckActor?.root.visible;
+    for (let i = 0; i < this.sleepSprites.length; i++) {
+      const sp = this.sleepSprites[i];
+      if (!showSleep || !duckActor) { sp.visible = false; continue; }
+      sp.visible = true;
+      const phase = (t * .52 + i / this.sleepSprites.length) % 1;
+      const dp = duckActor.root.position;
+      sp.position.set(dp.x + Math.sin(t * 2.1 + i * 2) * .12 * scale, dp.y + .95 + phase * .78, dp.z + .12);
+      sp.scale.setScalar(.22 + phase * .17);
+      sp.material.opacity = Math.sin(phase * Math.PI) * .95;
+    }
     if(t-this.lastSpark > (this.low ? .19:.10)) {
       this.lastSpark=t;
       this.particles.burst(this.spark.set(0,1,0),this.party || this.celebrating?p.mint:p.gold,this.low?1:2,true);

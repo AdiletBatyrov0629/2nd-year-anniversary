@@ -255,7 +255,6 @@ export function buildIsland() {
   for (const [x, z] of [[-2, 0], [-1, -1], [0, -1], [1, -1], [2, 0], [1, 1], [0, 1], [-1, 1]]) {
     v.box(x, 1, z, 1, 1, 1, hash(x, z) > .5 ? '#B59C8C' : p.lilac);
   }
-  v.box(-1, 1, 0, 3, 1, 1, p.woodShade).box(0, 1, -1, 1, 1, 3, p.wood);
   for (const z of [3, -3]) {
     v.box(-2, 1, z, 5, 1, 1, p.woodShade).box(-2, 1, z, 1, 1, 1, p.wood).box(2, 1, z, 1, 1, 1, p.wood);
   }
@@ -264,6 +263,8 @@ export function buildIsland() {
   buildGarden(v);
 
   const colliders = new Voxels().merge(v);
+  colliders.box(-1, 1, -1, 3, 1, 3, p.woodShade);
+  colliders.box(-11, 1, -6, 2, 1, 1, '#3A6622');
   colliders.box(chest.x, 1, chest.z, 1, 2, 1, p.woodShade);
   colliders.box(-9, 0, -5, 3, 2, 3, p.moss);
   colliders.box(-7, 1, -5, 1, 2, 1, p.rockShade).box(5, 1, 6, 1, 2, 1, p.rockShade);
@@ -271,10 +272,28 @@ export function buildIsland() {
   const map = new IslandMap(terrain, colliders);
   const island = terrain.merge(v).mesh(UNIT);
 
+  // Cozy Minecraft-style crisscrossed charred logs + glowing embers
+  const campfire = new Group();
+  campfire.position.set(0, .5 * UNIT, 0);
+  const logs = new Voxels();
+  logs.box(-6, 0, -3, 13, 2, 2, '#4E3426').box(-6, 0, 2, 13, 2, 2, '#332018')
+    .box(-5, 1, -3, 3, 1, 2, '#332018').box(2, 1, 2, 4, 1, 2, '#4E3426')
+    .box(-3, 2, -6, 2, 2, 13, '#332018').box(2, 2, -6, 2, 2, 13, '#4E3426')
+    .box(-3, 3, 1, 2, 1, 4, '#4E3426').box(2, 3, -5, 2, 1, 3, '#332018');
+  const logMesh = logs.mesh(.068);
+  logMesh.position.y = .034;
+  const embers = new Voxels();
+  embers.box(-3, 0, -3, 7, 2, 7, '#D9481E')
+    .box(-2, 1, -2, 5, 2, 5, '#F28C28')
+    .box(-1, 2, -1, 3, 1, 3, '#FFB84D');
+  const emberMesh = new Mesh(embers.mesh(.068).geometry, new MeshBasicMaterial({ vertexColors: true }));
+  emberMesh.position.y = .034;
+  campfire.add(logMesh, emberMesh);
+
   const backLantern = makeLanternPost(1).group;
   backLantern.position.set(-7 * UNIT, .5 * UNIT, -5 * UNIT);
   const { signGroup, signSparkles } = buildGlowSign();
-  island.add(backLantern, signGroup, gardenDetails());
+  island.add(campfire, backLantern, signGroup, gardenDetails(UNIT));
 
   return { island, map, signSparkles };
 }

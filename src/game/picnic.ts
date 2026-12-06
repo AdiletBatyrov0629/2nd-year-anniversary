@@ -286,7 +286,7 @@ export function createPicnic(root: HTMLElement) {
     world.idleId = idle === 'bird' && taps.bush < 2 ? 'bush' : idle === 'boss' && !hatched ? 'pinata' : idle;
     if (world.idleId && t - lastSpark > 3) { lastSpark = t; world.nudge(world.idleId); }
     marker(hud.marker, t < stickerUntil ? world.focusId : undefined, 1.53);
-    marker(hud.sleep, taps.duck === 0 && !finished ? 'duck' : undefined, 1.41);
+    hud.sleep.hidden = true;
     world.renderer.setViewport(0, 0, hud.stage.clientWidth, hud.stage.clientHeight);
     world.renderer.render(world.scene, world.camera);
     if (hud.coin.open) {

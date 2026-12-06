@@ -1,4 +1,4 @@
-import { Box3, Group, Vector3 } from 'three';
+import { Box3, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { Voxels } from './mesher';
 import { palette as p } from '../config/palette';
 import { anchors, makeLanternPost, UNIT, type Anchor } from './island';
@@ -20,6 +20,30 @@ function cat(v: Voxels, coat: string, stripe: string, boss: boolean) {
     v.box(-4,2,-5,9,5,1,'#252033').box(-5,2,-3,1,5,7,'#33273f').box(5,2,-3,1,5,7,'#33273f');
     v.box(-2,10,3,5,1,2,p.ochre).box(-2,11,4,1,2,1,p.gold).box(0,11,4,1,3,1,p.gold).box(2,11,4,1,2,1,p.gold).box(0,11,2,2,1,1,p.moss);
   }
+}
+
+function makeMaxiTeaBottle() {
+  const s = .052;
+  const body = new Voxels();
+  // Amber iced-tea body & shoulders (4x4 footprint)
+  body.box(0, 0, 0, 4, 3, 4, '#C66A1F')
+    .box(0, 6, 0, 4, 2, 4, '#D97E2B')
+    // Tapered amber neck (2x2 centered)
+    .box(1, 8, 1, 2, 2, 2, '#E4953F');
+  // Wrap-around green-and-yellow Maxi-Tea (Lemon) label on all 4 sides
+  body.box(0, 3, 0, 4, 1, 4, '#4E9F3D')
+    .box(0, 4, 0, 4, 1, 4, '#F4D03F')
+    .box(0, 5, 0, 4, 1, 4, '#4E9F3D')
+    // Tiny white & lemon front accent
+    .box(1, 4, 3, 2, 1, 1, '#FFFBE6')
+    .box(2, 5, 3, 1, 1, 1, '#F4D03F')
+    // Bright yellow bottle cap
+    .box(1, 10, 1, 2, 1, 2, '#F4D03F');
+  const mesh = body.mesh(s);
+  const mat = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .92 });
+  const bottle = new Mesh(mesh.geometry, mat);
+  bottle.position.set(.44, .06, .28);
+  return bottle;
 }
 
 export function makeActor(id: Anchor): Actor {
@@ -51,9 +75,9 @@ export function makeActor(id: Anchor): Actor {
       break;
     case 'duck':
       v.box(-3,1,-3,7,5,7,'#c4b2d7').box(-3,5,-2,7,5,6,cream).box(-3,6,4,7,2,2,'#df9265')
-        .box(-4,2,-1,1,3,4,cream).box(4,2,-1,1,3,4,cream).box(-2,0,2,2,1,3,'#d58b65').box(1,0,2,2,1,3,'#d58b65')
-        .box(4,1,3,2,4,2,'#8d6043').box(4,2,5,2,2,1,'#c5bc59').box(4,5,3,2,1,2,'#6b8a60');
+        .box(-4,2,-1,1,3,4,cream).box(4,2,-1,1,3,4,cream).box(-2,0,2,2,1,3,'#d58b65').box(1,0,2,2,1,3,'#d58b65');
       eye(v,-2,8,4); eye(v,2,8,4);
+      root.add(makeMaxiTeaBottle());
       break;
     case 'fish':
       v.box(-4,1,-3,9,4,7,'#5fabc0').box(-3,0,-2,7,1,6,'#a7d7d2').box(-4,2,0,9,3,2,'#394e4f')
