@@ -15,6 +15,7 @@ import { Particles } from './particles';
 import { Voxels } from './mesher';
 import { SkyBackdrop } from './sky';
 import { PondWater } from './water';
+import { FinaleShow } from './finale';
 
 export const cast = Object.keys(anchors) as Anchor[];
 const targetY = -.45;
@@ -40,6 +41,7 @@ export class World {
   private readonly contacts = shadows(movable.length);
   private readonly sky = new SkyBackdrop();
   private readonly pond = new PondWater();
+  private readonly finaleShow = new FinaleShow();
   private readonly terrain=buildIsland();
   readonly map=this.terrain.map;
   private readonly motions=new Map<Anchor,Motion>();
@@ -74,6 +76,10 @@ export class World {
   private low = false;
   private sleeping = true;
   private fishWasUp = false;
+  private shakeTime = 0;
+  private shakeDuration = 0;
+  private shakeStrength = 0;
+  private readonly shakeOffset = new Vector3();
 
   party = false;
   celebrating = false;
@@ -86,6 +92,7 @@ export class World {
   onMotion?:(id:Anchor,event:MotionEvent)=>void;
   onDrop?:(id:Anchor,x:number,z:number)=>boolean;
   canGrab?:()=>boolean;
+  onFinaleSound?:(kind:'tap'|'catch'|'kick'|'alert'|'land'|'party')=>void;
 
   constructor(private readonly mount: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
@@ -100,7 +107,7 @@ export class World {
     const key=new DirectionalLight('#FFE4C4',1.92);
     key.position.set(4,9,6);
     this.scene.add(key, this.sky.group, this.stage);
-    this.stage.add(this.terrain.island,this.pond.mesh,this.particles.mesh,this.finale,this.flames,this.contacts);
+    this.stage.add(this.terrain.island,this.pond.mesh,this.particles.mesh,this.finale,this.finaleShow.group,this.flames,this.contacts);
     this.hot.position.set(0,1,0);
     this.stage.add(this.hot);
     this.lights[0].position.set(0,.96,0);
@@ -278,16 +285,43 @@ export class World {
     guest.place(nextX,nextZ,false);
   }
 
-  showFinale() {
+  shake(intensity=.17,duration=.22) {
+    if(reduced) return;
+    this.shakeStrength=intensity;
+    this.shakeDuration=duration;
+    this.shakeTime=duration;
+  }
+
+  celebrateHop() {
+    for(const id of picnic) {
+      if(this.actor(id).root.visible) this.effects.set(id,this.time+.53);
+    }
+  }
+
+  showFinale(onComplete?:()=>void) {
     this.celebrating=true;
-    this.finale.visible=true;
+    this.finale.visible=false;
     this.desiredCamera.copy(this.original);
     this.steering=true;
     this.focusId=undefined;
     this.reveal('pinata',false);
     this.reveal('bush',false);
     for (const id of picnic) {if(!this.residents.has(id)) this.setPicnicSpot(id);this.reveal(id);}
-    this.particles.burst(new Vector3(0,1,0),p.mint,36,true);
+    this.particles.burst(new Vector3(0,1,0),p.mint,28,true);
+    this.finaleShow.start({
+      onRocket:()=>this.onFinaleSound?.('tap'),
+      onBurst:()=>this.onFinaleSound?.('catch'),
+      onFuse:()=>this.onFinaleSound?.('alert'),
+      onBoom:()=>{
+        this.onFinaleSound?.('land');
+        this.onFinaleSound?.('kick');
+        this.shake(.17,.22);
+        this.celebrateHop();
+      },
+      onHeartMeet:()=>this.onFinaleSound?.('party'),
+      onDissolve:()=>this.onFinaleSound?.('catch'),
+      onComplete:()=>onComplete?.(),
+    });
   }
 
   private buildFinaleText() {
@@ -342,11 +376,22 @@ export class World {
       this.particles.burst(this.spark.set(0,1,0),this.party || this.celebrating?p.mint:p.gold,this.low?1:2,true);
       if(Math.random()<.23) this.particles.burst(this.spark.set(Math.sin(t*8)*3,-2.5,Math.cos(t*8)*2),p.lilac,1,true);
     }
+    if(this.shakeOffset.lengthSq()>0) {
+      this.camera.position.sub(this.shakeOffset);
+      this.shakeOffset.set(0,0,0);
+    }
     if(this.steering) {
       this.camera.position.lerp(this.desiredCamera,1-Math.exp(-5*dt));
       if(this.camera.position.distanceToSquared(this.desiredCamera)<.001) this.steering=false;
     }
     this.controls.update();
+    if(this.shakeTime>0) {
+      this.shakeTime=Math.max(0,this.shakeTime-dt);
+      const decay=this.shakeDuration>0 ? this.shakeTime/this.shakeDuration : 0;
+      const mag=this.shakeStrength*decay;
+      this.shakeOffset.set((Math.random()-.5)*2*mag,(Math.random()-.5)*2*mag,0);
+      this.camera.position.add(this.shakeOffset);
+    }
     if(t>=this.nextPetal) {
       this.nextPetal=t+1+Math.random()*1.65;
       this.particles.petal(cherry.x*UNIT+(Math.random()-.5)*1.8,2+Math.random()*.6,cherry.z*UNIT+Math.random()*.65,'#E9ACC5');
@@ -394,8 +439,7 @@ export class World {
     this.contacts.count=contactCount;
     this.contacts.instanceMatrix.needsUpdate=true;
     if(this.celebrating){
-      this.finale.rotation.y=Math.atan2(this.camera.position.x,this.camera.position.z);
-      this.finale.position.y=1.5+Math.sin(t*2)*.06*scale;
+      this.finaleShow.update(dt,this.camera.position);
     }
     this.terrain.signSparkles.forEach((sp,idx)=>{
       const pulse=.5+.5*Math.sin(t*3.2+idx*2.1);

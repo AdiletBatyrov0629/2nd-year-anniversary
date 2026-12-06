@@ -11,299 +11,301 @@ import { World } from '../voxel/world';
 import type { Anchor } from '../voxel/island';
 import { CoinFlip, type Side } from './coinFlip';
 
-const s=story;
-const idleOrder:Snack[]=['rice','octopus','bird','duck','fish','boss'];
-const isSnack = (id:Anchor): id is Snack => snacks.some(snack=>snack===id);
+const s = story;
+const idleOrder: Snack[] = ['rice', 'octopus', 'bird', 'duck', 'fish', 'boss'];
+const isSnack = (id: Anchor): id is Snack => snacks.some(snack => snack === id);
 
 export function createPicnic(root: HTMLElement) {
-  const audio=new SoundEngine();
-  const hud=new Hud(root,audio);
-  const world=new World(hud.stage);
-  const player=new Player();
-  const ensureAudio=()=>{audio.unlock();player.bind(audio.audioContext);};
+  const audio = new SoundEngine();
+  const hud = new Hud(root, audio);
+  const world = new World(hud.stage);
+  const player = new Player();
+  const ensureAudio = () => { audio.unlock(); player.bind(audio.audioContext); };
   player.setUnlock(ensureAudio);
-  const music=new MiniPlayer(hud.music,player,tune);
-  (window as Window & {__audioDiag?:()=>unknown}).__audioDiag=()=>({
-    ctxState:audio.state,muted:audio.muted,playing:player.playing,blocked:player.blocked,
-    error:player.error,track:player.track.file,time:player.currentTime,duration:player.duration,
-    sfx:audio.sfxStatus,
+  const music = new MiniPlayer(hud.music, player, tune);
+  (window as Window & { __audioDiag?: () => unknown }).__audioDiag = () => ({
+    ctxState: audio.state, muted: audio.muted, playing: player.playing, blocked: player.blocked,
+    error: player.error, track: player.track.file, time: player.currentTime, duration: player.duration,
   });
-  const invaderClocks=new Map<Invader,number>();
-  let spawnWaves=true, waveNumber=0;
-  const coinScene=new Scene();
-  const coinCamera=new OrthographicCamera(-1.6,1.6,1.48,-1.48,.1,20);
-  coinCamera.position.z=8;
-  const collected=new Set<Snack>();
-  const wisps=new Set<Anchor>();
-  const taps={rice:0,bush:0,duck:0,pinata:0};
-  let started=false, finished=false, picnic=false, hatched=false;
-  let nextInvader=16, kicked=0, lastInput=0, stickerUntil=0;
-  let lastFrame=performance.now(), lastSpark=0;
-  const status=hud.coin.querySelector<HTMLElement>('[data-coin-status]')!;
-  const choices=hud.coin.querySelector<HTMLElement>('.choices')!;
-  const lucky=hud.coin.querySelector<HTMLButtonElement>('[data-lucky]')!;
-  const accept=hud.coin.querySelector<HTMLButtonElement>('[data-accept]')!;
-  const say=(copy:string,name:string=s.author.world,voice=0)=>hud.say(name,copy,voice);
-  const buzz=(ms:number)=>{if(!matchMedia('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.(ms);};
-  const coin = new CoinFlip(audio,copy=>{
-    status.textContent=copy;
-    choices.hidden=true; lucky.hidden=true;
-  },()=>{accept.hidden=false;accept.focus();},()=>{
+  const invaderClocks = new Map<Invader, number>();
+  let spawnWaves = true, waveNumber = 0;
+  const coinScene = new Scene();
+  const coinCamera = new OrthographicCamera(-1.6, 1.6, 1.48, -1.48, .1, 20);
+  coinCamera.position.z = 8;
+  const collected = new Set<Snack>();
+  const wisps = new Set<Anchor>();
+  const taps = { rice: 0, bush: 0, duck: 0, pinata: 0 };
+  let started = false, finished = false, picnic = false, hatched = false;
+  let nextInvader = 16, kicked = 0, lastInput = 0, stickerUntil = 0;
+  let lastFrame = performance.now(), lastSpark = 0;
+  const status = hud.coin.querySelector<HTMLElement>('[data-coin-status]')!;
+  const choices = hud.coin.querySelector<HTMLElement>('.choices')!;
+  const lucky = hud.coin.querySelector<HTMLButtonElement>('[data-lucky]')!;
+  const accept = hud.coin.querySelector<HTMLButtonElement>('[data-accept]')!;
+  const say = (copy: string, name: string = s.author.world, voice = 0) => hud.say(name, copy, voice);
+  const buzz = (ms: number) => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.(ms); };
+  const coin = new CoinFlip(audio, copy => {
+    status.textContent = copy;
+    choices.hidden = true; lucky.hidden = true;
+  }, () => { accept.hidden = false; accept.focus(); }, () => {
     hud.coin.classList.add('landed');
-    world.particles.burst(new Vector3(0,.65,0),palette.gold,21);
+    world.particles.burst(new Vector3(0, .65, 0), palette.gold, 21);
   });
   coinScene.add(coin.mesh);
-  world.scene.children.filter(object=>object.type==='HemisphereLight'||object.type==='DirectionalLight')
-    .forEach(light=>coinScene.add(light.clone()));
+  world.scene.children.filter(object => object.type === 'HemisphereLight' || object.type === 'DirectionalLight')
+    .forEach(light => coinScene.add(light.clone()));
+
+  world.onFinaleSound = kind => audio.play(kind);
 
   function finale() {
-    if(finished) return;
-    finished=true;
-    for(const id of snacks) {collected.add(id);hud.markCollected(id);}
-    world.showFinale();
-    hud.letterButton.hidden=false;
-    hud.gesture.hidden=true;
+    if (finished) return;
+    finished = true;
+    for (const id of snacks) { collected.add(id); hud.markCollected(id); }
+    hud.letterButton.hidden = false;
+    hud.gesture.hidden = true;
     say(s.finale.picnic);
     audio.play('party');
-    window.setTimeout(()=>hud.letter.showModal(),matchMedia('(prefers-reduced-motion: reduce)').matches?0:850);
+    world.showFinale(() => { if (!hud.letter.open) hud.letter.showModal(); });
   }
 
-  function collect(id:Snack) {
-    if(collected.has(id)) return;
+  function collect(id: Snack) {
+    if (collected.has(id)) return;
     collected.add(id);
     hud.markCollected(id);
     world.capture(id);
     audio.play('catch');
-    say(s.snacks[id].got,s.snacks[id].name,snacks.indexOf(id)+2);
-    if(collected.size===snacks.length) finale();
+    say(s.snacks[id].got, s.snacks[id].name, snacks.indexOf(id) + 2);
+    if (collected.size === snacks.length) finale();
   }
 
-  function hint(id:Snack) {
-    if(!started) return;
-    lastInput=world.time;
-    if(collected.has(id)) {
-      say(s.snacks[id].picnic,s.snacks[id].name);
-      if(finished) world.nudge(id,palette.mint);
+  function hint(id: Snack) {
+    if (!started) return;
+    lastInput = world.time;
+    if (collected.has(id)) {
+      say(s.snacks[id].picnic, s.snacks[id].name);
+      if (finished) world.nudge(id, palette.mint);
       return;
     }
-    const location=id==='bird' && taps.bush<2?'bush':id==='boss'&&!hatched?'pinata':id;
+    const location = id === 'bird' && taps.bush < 2 ? 'bush' : id === 'boss' && !hatched ? 'pinata' : id;
     world.focus(location);
-    stickerUntil=world.time+4;
-    say(id==='boss'&&hatched?s.coin.title:s.snacks[id].hint,s.snacks[id].name);
+    stickerUntil = world.time + 4;
+    say(id === 'boss' && hatched ? s.coin.title : s.snacks[id].hint, s.snacks[id].name);
     audio.play('tap');
   }
-  for(const [id,button] of hud.food) button.addEventListener('click',()=>hint(id));
+  for (const [id, button] of hud.food) button.addEventListener('click', () => hint(id));
 
   function start() {
-    started=true;
-    lastInput=world.time;
-    nextInvader=world.time+15+Math.random()*3;
-    say(s.idleText,s.idle);
-    hud.gesture.hidden=false;
-    window.setTimeout(()=>hud.gesture.hidden=true,3000);
+    started = true;
+    lastInput = world.time;
+    nextInvader = world.time + 15 + Math.random() * 3;
+    say(s.idleText, s.idle);
+    hud.gesture.hidden = false;
+    window.setTimeout(() => hud.gesture.hidden = true, 3000);
   }
-  hud.say(s.author.catA,s.intro[0],0,{label:s.next,run:()=>
-    hud.say(s.author.catB,s.intro[1],1,{label:s.begin,run:start})});
-  function unlock(event:Event) {
+  hud.say(s.author.catA, s.intro[0], 0, {
+    label: s.next, run: () =>
+      hud.say(s.author.catB, s.intro[1], 1, { label: s.begin, run: start })
+  });
+  function unlock(event: Event) {
     ensureAudio();
-    if(!(event.target instanceof Element) || !hud.music.contains(event.target)) player.firstGesture();
+    if (!(event.target instanceof Element) || !hud.music.contains(event.target)) player.firstGesture();
   }
-  document.addEventListener('pointerdown',unlock,{passive:true,capture:true});
-  document.addEventListener('touchstart',unlock,{passive:true,capture:true});
-  document.addEventListener('click',unlock,{passive:true,capture:true});
-  document.addEventListener('keydown',unlock,{passive:true,capture:true});
+  document.addEventListener('pointerdown', unlock, { passive: true, capture: true });
+  document.addEventListener('touchstart', unlock, { passive: true, capture: true });
+  document.addEventListener('click', unlock, { passive: true, capture: true });
+  document.addEventListener('keydown', unlock, { passive: true, capture: true });
 
   function openCoin() {
-    if(hud.coin.open) return;
+    if (hud.coin.open) return;
     hud.coin.classList.remove('landed');
-    choices.hidden=false; lucky.hidden=false; accept.hidden=true;
-    status.textContent=s.coin.choose;
+    choices.hidden = false; lucky.hidden = false; accept.hidden = true;
+    status.textContent = s.coin.choose;
     hud.coin.showModal();
     coin.open();
   }
-  hud.coin.querySelectorAll<HTMLButtonElement>('[data-side]').forEach(button=>
-    button.addEventListener('click',()=>coin.choose(button.dataset.side as Side)));
-  lucky.addEventListener('click',()=>coin.choose(Math.random()<.5?'heads':'tails',true));
-  accept.addEventListener('click',()=>{
+  hud.coin.querySelectorAll<HTMLButtonElement>('[data-side]').forEach(button =>
+    button.addEventListener('click', () => coin.choose(button.dataset.side as Side)));
+  lucky.addEventListener('click', () => coin.choose(Math.random() < .5 ? 'heads' : 'tails', true));
+  accept.addEventListener('click', () => {
     coin.close();
     hud.coin.close();
     coinRenderer?.domElement.remove();
     coinRenderer?.dispose();
     coinRenderer?.forceContextLoss();
-    coinRenderer=undefined;
+    coinRenderer = undefined;
     collect('boss');
   });
-  hud.letter.addEventListener('close',()=>{picnic=true;});
+  hud.letter.addEventListener('close', () => { picnic = true; });
 
-  function tune(station:Station) {
+  function tune(station: Station) {
     player.tune(station);
-    world.party=station==='radio';
-    say(world.party?s.radioParty:s.radioQuiet,s.author.radio,3);
+    world.party = station === 'radio';
+    say(world.party ? s.radioParty : s.radioQuiet, s.author.radio, 3);
   }
 
-  function kick(id:Invader) {
-    if(!invaderClocks.delete(id)) return;
-    world.kickChocolate(id);hud.count(++kicked);
-    if(!invaderClocks.size) nextInvader=world.time+15+Math.random()*3;
-    audio.play('kick');buzz(38);say(s.kicked);
+  function kick(id: Invader) {
+    if (!invaderClocks.delete(id)) return;
+    world.kickChocolate(id); hud.count(++kicked);
+    if (!invaderClocks.size) nextInvader = world.time + 15 + Math.random() * 3;
+    audio.play('kick'); buzz(38); say(s.kicked);
   }
 
-  function spare(id:Invader) {
-    if(!invaderClocks.has(id)) return false;
-    for(const active of invaderClocks.keys()) world.reveal(active,false);
+  function spare(id: Invader) {
+    if (!invaderClocks.has(id)) return false;
+    for (const active of invaderClocks.keys()) world.reveal(active, false);
     invaderClocks.clear();
-    spawnWaves=false;hud.waves.checked=false;
-    world.spareChocolate();audio.play('catch');say(s.spare.calmed);
+    spawnWaves = false; hud.waves.checked = false;
+    world.spareChocolate(); audio.play('catch'); say(s.spare.calmed);
     return true;
   }
 
-  hud.waves.addEventListener('change',()=>{
-    spawnWaves=hud.waves.checked;
-    if(spawnWaves) nextInvader=world.time+3;
+  hud.waves.addEventListener('change', () => {
+    spawnWaves = hud.waves.checked;
+    if (spawnWaves) nextInvader = world.time + 3;
     else {
-      for(const id of invaderClocks.keys()) world.reveal(id,false);
+      for (const id of invaderClocks.keys()) world.reveal(id, false);
       invaderClocks.clear();
       hud.chocolateChoice();
     }
   });
 
-  const ready=()=>started && (!finished||picnic) && !hud.coin.open && !hud.help.open && !hud.letter.open;
-  world.canGrab=ready;
-  world.onInteract=()=>music.close();
-  world.onOrbit=()=>{hud.gesture.hidden=true;lastInput=world.time;};
-  world.onMotion=(id,event)=>{
-    lastInput=world.time;
-    if(event==='void' && isInvader(id) && invaderClocks.has(id)) kick(id);
-    else audio.creature(id,event);
+  const ready = () => started && (!finished || picnic) && !hud.coin.open && !hud.help.open && !hud.letter.open;
+  world.canGrab = ready;
+  world.onInteract = () => music.close();
+  world.onOrbit = () => { hud.gesture.hidden = true; lastInput = world.time; };
+  world.onMotion = (id, event) => {
+    lastInput = world.time;
+    if (event === 'void' && isInvader(id) && invaderClocks.has(id)) kick(id);
+    else audio.creature(id, event);
   };
-  world.onDrop=(id,x,z)=>{
-    if(!isInvader(id) || !invaderClocks.has(id)) return false;
-    if(Math.hypot(x,z)<1.55) return spare(id);
-    if(!Number.isFinite(world.map.getSurfaceY(x,z))) {kick(id);return true;}
+  world.onDrop = (id, x, z) => {
+    if (!isInvader(id) || !invaderClocks.has(id)) return false;
+    if (Math.hypot(x, z) < 1.55) return spare(id);
+    if (!Number.isFinite(world.map.getSurfaceY(x, z))) { kick(id); return true; }
     return false;
   };
-  world.onTap=id=>{
-    if(!ready()) return;
-    lastInput=world.time;
+  world.onTap = id => {
+    if (!ready()) return;
+    lastInput = world.time;
     buzz(12);
-    audio.creature(id,'tap');
-    if(id==='radio') {
-      tune(world.party?'cozy':'radio');
-      world.nudge(id,world.party?palette.mint:palette.gold);
+    audio.creature(id, 'tap');
+    if (id === 'radio') {
+      tune(world.party ? 'cozy' : 'radio');
+      world.nudge(id, world.party ? palette.mint : palette.gold);
       return;
     }
-    if(id==='chest') {
-      world.openChest();audio.wood();say(s.chest.line,s.chest.name);
+    if (id === 'chest') {
+      world.openChest(); audio.wood(); say(s.chest.line, s.chest.name);
       return;
     }
-    if(id==='sweet') {world.nudge(id,'#D99FAD');say(s.spare.friendly);return;}
-    if(isInvader(id)) {
-      if(invaderClocks.has(id)) {
-        const {x,z}=world.actor(id).root.position;
-        if(Math.hypot(x,z)<1.95) {
+    if (id === 'sweet') { world.nudge(id, '#D99FAD'); say(s.spare.friendly); return; }
+    if (isInvader(id)) {
+      if (invaderClocks.has(id)) {
+        const { x, z } = world.actor(id).root.position;
+        if (Math.hypot(x, z) < 1.95) {
           say(s.spare.prompt);
-          hud.chocolateChoice(()=>spare(id),()=>kick(id));
+          hud.chocolateChoice(() => spare(id), () => kick(id));
         } else kick(id);
       }
       return;
     }
-    if(isSnack(id) && collected.has(id)) {
-      world.nudge(id,palette.mint);say(s.snacks[id].picnic,s.snacks[id].name);
+    if (isSnack(id) && collected.has(id)) {
+      world.nudge(id, palette.mint); say(s.snacks[id].picnic, s.snacks[id].name);
       return;
     }
-    if(finished) {
-      if(id==='catA'||id==='catB') {world.nudge(id,palette.mint);say(s.finale.picnic,s.author[id]);}
+    if (finished) {
+      if (id === 'catA' || id === 'catB') { world.nudge(id, palette.mint); say(s.finale.picnic, s.author[id]); }
       return;
     }
-    switch(id) {
-      case 'rice': if(++taps.rice>=2) collect(id); else {world.nudge(id);say(s.snacks.rice.step,s.snacks.rice.name,2);} break;
+    switch (id) {
+      case 'rice': if (++taps.rice >= 2) collect(id); else { world.nudge(id); say(s.snacks.rice.step, s.snacks.rice.name, 2); } break;
       case 'wispA': case 'wispB':
-        if(collected.has('octopus')) break;
-        wisps.add(id);world.nudge(id,palette.mint);
-        if(wisps.size===2) world.lureOctopus();
-        say(wisps.size===2?s.wispReady:s.snacks.octopus.step,s.snacks.octopus.name,3);
+        if (collected.has('octopus')) break;
+        wisps.add(id); world.nudge(id, palette.mint);
+        if (wisps.size === 2) world.lureOctopus();
+        say(wisps.size === 2 ? s.wispReady : s.snacks.octopus.step, s.snacks.octopus.name, 3);
         break;
-      case 'octopus': if(wisps.size===2) collect(id); else hint(id); break;
+      case 'octopus': if (wisps.size === 2) collect(id); else hint(id); break;
       case 'bush':
-        if(taps.bush<2) {
+        if (taps.bush < 2) {
           world.nudge(id);
-          if(++taps.bush===2) {world.reveal('bird');world.reveal('bush',false);world.nudge('bird');}
-          say(s.snacks.bird.step,s.snacks.bird.name,4);
+          if (++taps.bush === 2) { world.reveal('bird'); world.reveal('bush', false); world.nudge('bird'); }
+          say(s.snacks.bird.step, s.snacks.bird.name, 4);
         }
         break;
       case 'bird': collect(id); break;
       case 'duck': case 'lantern':
-        if(collected.has('duck')) break;
-        if(++taps.duck>=2) collect('duck'); else {world.wake();world.nudge('duck');say(s.snacks.duck.step,s.snacks.duck.name,5);}
+        if (collected.has('duck')) break;
+        if (++taps.duck >= 2) collect('duck'); else { world.wake(); world.nudge('duck'); say(s.snacks.duck.step, s.snacks.duck.name, 5); }
         break;
-      case 'fish': if(world.fishUp()) collect(id); else {world.nudge(id,'#77c8ce');say(s.snacks.fish.step,s.snacks.fish.name,6);} break;
+      case 'fish': if (world.fishUp()) collect(id); else { world.nudge(id, '#77c8ce'); say(s.snacks.fish.step, s.snacks.fish.name, 6); } break;
       case 'pinata':
-        if(collected.size<5) {hint(snacks.find(snack=>snack!=='boss'&&!collected.has(snack))!);break;}
-        world.nudge(id);buzz(23);
-        if(++taps.pinata>=3) {
-          hatched=true;world.reveal('pinata',false);world.reveal('boss');world.nudge('boss',palette.mint);
-          world.focus('boss');stickerUntil=world.time+4;
-          say(s.bossAppears,s.pinata,7);
-        } else say(s.snacks.boss.step,s.pinata,7);
+        if (collected.size < 5) { hint(snacks.find(snack => snack !== 'boss' && !collected.has(snack))!); break; }
+        world.nudge(id); buzz(23);
+        if (++taps.pinata >= 3) {
+          hatched = true; world.reveal('pinata', false); world.reveal('boss'); world.nudge('boss', palette.mint);
+          world.focus('boss'); stickerUntil = world.time + 4;
+          say(s.bossAppears, s.pinata, 7);
+        } else say(s.snacks.boss.step, s.pinata, 7);
         break;
-      case 'boss': openCoin();break;
-      case 'catA': case 'catB': say(s.idleText,s.author[id],id==='catA'?0:1);world.nudge(id);break;
+      case 'boss': openCoin(); break;
+      case 'catA': case 'catB': say(s.idleText, s.author[id], id === 'catA' ? 0 : 1); world.nudge(id); break;
     }
   };
 
-  const preview=new URLSearchParams(location.search).get('finale')==='1';
-  if(preview) {started=true;finale();}
-  function marker(element:HTMLElement,id:Anchor|undefined,lift:number) {
-    if(!id) {element.hidden=true;return;}
-    const point=world.project(id,lift);
-    element.hidden=!point.visible;
-    element.style.left=point.x+'%';element.style.top=point.y+'%';
+  const preview = new URLSearchParams(location.search).get('finale') === '1';
+  if (preview) { started = true; finale(); }
+  function marker(element: HTMLElement, id: Anchor | undefined, lift: number) {
+    if (!id) { element.hidden = true; return; }
+    const point = world.project(id, lift);
+    element.hidden = !point.visible;
+    element.style.left = point.x + '%'; element.style.top = point.y + '%';
   }
   let coinRenderer: WebGLRenderer | undefined;
-  world.renderer.setAnimationLoop(now=>{
-    const ms=Math.min(80,now-lastFrame);
-    lastFrame=now;
+  world.renderer.setAnimationLoop(now => {
+    const ms = Math.min(80, now - lastFrame);
+    lastFrame = now;
     world.update(ms);
-    const t=world.time;
+    const t = world.time;
     audio.update();
-    if(ready()) {
-      for(const [id,deadline] of invaderClocks) {
-        if(world.held(id)) invaderClocks.set(id,t+8);
-        else if(t>deadline) {world.reveal(id,false);invaderClocks.delete(id);hud.chocolateChoice();}
+    if (ready()) {
+      for (const [id, deadline] of invaderClocks) {
+        if (world.held(id)) invaderClocks.set(id, t + 8);
+        else if (t > deadline) { world.reveal(id, false); invaderClocks.delete(id); hud.chocolateChoice(); }
       }
-      if(spawnWaves && !invaderClocks.size && t>nextInvader) {
-        const double=++waveNumber>=2 && (waveNumber===3 || Math.random()<.42);
-        world.spawnChocolate(invaders[0]);invaderClocks.set(invaders[0],t+18);
-        if(double) {world.spawnChocolate(invaders[1],invaders[0]);invaderClocks.set(invaders[1],t+18);}
-        nextInvader=t+33;audio.play('alert');
-        if(t-lastInput>2) say(double?s.spare.waves:s.chocolate);
+      if (spawnWaves && !invaderClocks.size && t > nextInvader) {
+        const double = ++waveNumber >= 2 && (waveNumber === 3 || Math.random() < .42);
+        world.spawnChocolate(invaders[0]); invaderClocks.set(invaders[0], t + 18);
+        if (double) { world.spawnChocolate(invaders[1], invaders[0]); invaderClocks.set(invaders[1], t + 18); }
+        nextInvader = t + 33; audio.play('alert');
+        if (t - lastInput > 2) say(double ? s.spare.waves : s.chocolate);
       }
     }
-    const pending=idleOrder.find(id=>!collected.has(id));
-    const idle=t-lastInput>6 && started && !finished ? pending : undefined;
-    world.idleId=idle==='bird'&&taps.bush<2?'bush':idle==='boss'&&!hatched?'pinata':idle;
-    if(world.idleId && t-lastSpark>3) {lastSpark=t;world.nudge(world.idleId);}
-    marker(hud.marker,t<stickerUntil ? world.focusId : undefined,1.53);
-    marker(hud.sleep,taps.duck===0&&!finished?'duck':undefined,1.41);
-    world.renderer.setViewport(0,0,hud.stage.clientWidth,hud.stage.clientHeight);
-    world.renderer.render(world.scene,world.camera);
-    if(hud.coin.open) {
-      coin.update(Math.min(.05,ms/1000));
-      if(!coinRenderer) {
-        coinRenderer=new WebGLRenderer({alpha:true,antialias:false,powerPreference:'low-power'});
+    const pending = idleOrder.find(id => !collected.has(id));
+    const idle = t - lastInput > 6 && started && !finished ? pending : undefined;
+    world.idleId = idle === 'bird' && taps.bush < 2 ? 'bush' : idle === 'boss' && !hatched ? 'pinata' : idle;
+    if (world.idleId && t - lastSpark > 3) { lastSpark = t; world.nudge(world.idleId); }
+    marker(hud.marker, t < stickerUntil ? world.focusId : undefined, 1.53);
+    marker(hud.sleep, taps.duck === 0 && !finished ? 'duck' : undefined, 1.41);
+    world.renderer.setViewport(0, 0, hud.stage.clientWidth, hud.stage.clientHeight);
+    world.renderer.render(world.scene, world.camera);
+    if (hud.coin.open) {
+      coin.update(Math.min(.05, ms / 1000));
+      if (!coinRenderer) {
+        coinRenderer = new WebGLRenderer({ alpha: true, antialias: false, powerPreference: 'low-power' });
         coinRenderer.setPixelRatio(1);
-        coinRenderer.toneMapping=ACESFilmicToneMapping;
+        coinRenderer.toneMapping = ACESFilmicToneMapping;
         hud.coinView.append(coinRenderer.domElement);
       }
-      const w=hud.coinView.clientWidth,h=hud.coinView.clientHeight;
-      if(!w||!h) return;
-      if(coinRenderer.domElement.width!==w || coinRenderer.domElement.height!==h) {
-        coinRenderer.setSize(w,h,false);
-        coinCamera.left=-w/h*1.48;
-        coinCamera.right=w/h*1.48;
+      const w = hud.coinView.clientWidth, h = hud.coinView.clientHeight;
+      if (!w || !h) return;
+      if (coinRenderer.domElement.width !== w || coinRenderer.domElement.height !== h) {
+        coinRenderer.setSize(w, h, false);
+        coinCamera.left = -w / h * 1.48;
+        coinCamera.right = w / h * 1.48;
         coinCamera.updateProjectionMatrix();
       }
-      coinRenderer.render(coinScene,coinCamera);
+      coinRenderer.render(coinScene, coinCamera);
     }
   });
 }
