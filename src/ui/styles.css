@@ -53,8 +53,8 @@
   .clock { flex: none; display: grid; justify-items: end; text-align: right; color: #F4CC84; line-height: .9; }
   .clock time { font-size: clamp(28px,5vw,52px); font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 2px 3px #1F152B; }
   .clock .elapsed { margin-top: 5px; font-size: 11px; letter-spacing: .02em; color: #F6EFE2; white-space: nowrap; text-shadow: 1px 1px #191224; font-variant-numeric: tabular-nums; }
-  .tracker { display: flex; gap: 6px; margin-right: 146px; grid-row: 2; grid-column: 1; }
-  .tracker button { position: relative; display: grid; place-items: center; width: min(10.5vw,52px); height: 42px; color: #CFC0D8; }
+  .tracker { display: flex; gap: 6px; margin-right: 150px; grid-row: 2; grid-column: 1; min-width: 0; }
+  .tracker button { position: relative; display: grid; place-items: center; flex: 1; max-width: 52px; min-width: 0; height: 42px; color: #CFC0D8; }
   .tracker button[aria-pressed=true] {
     color: #F4CC84; background: #2D2129; border-color: #E5A95C;
     box-shadow: inset 2px 2px 0 #5C3E2A, inset -2px -2px 0 #160F10, 0 0 0 2px #140F1F;
@@ -129,13 +129,13 @@
   .letter button { border-color: #E5A95C; color: #F4CC84; }
   .fallback { padding: 2rem; }
 
-  @media (max-width:420px) {
-    .tracker { gap: 4px; margin-right: 124px; }
-    .tracker button { flex: 1; width: auto; min-width: 0; height: 38px; }
-    .tracker svg { width: 18px; height: 18px; }
+  @media (max-width:460px) {
+    .tracker { gap: 4px; margin-right: 132px; }
+    .tracker button { flex: 1; max-width: 44px; min-width: 0; height: 36px; }
+    .tracker svg { width: 17px; height: 17px; }
     .tools { gap: 5px; }
-    .tools button { width: 38px; height: 38px; }
-    .tools svg { width: 19px; height: 19px; }
+    .tools button { width: 36px; height: 36px; }
+    .tools svg { width: 18px; height: 18px; }
   }
   @media (max-height:510px) and (orientation:landscape) {
     .frame { grid-template-columns: minmax(0,1fr) minmax(224px,33%); grid-template-rows: auto auto auto minmax(0,1fr) auto; gap: 7px 12px; }
