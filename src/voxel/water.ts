@@ -19,9 +19,11 @@ const SEG_Z = 12;
 
 const WF_OUT = .14;
 const WF_ARCH_ROWS = 4;
-const WF_DROP_ROWS = 11;
+const WF_DROP_ROWS = 10;
 const WF_TOTAL_ROWS = WF_ARCH_ROWS + WF_DROP_ROWS;
-const WF_DROP = 6.7 * UNIT;
+const WF_BODY_DROP = 5.4 * UNIT;
+const WF_MAX_TAIL = 1.8 * UNIT;
+const WF_DROP = WF_BODY_DROP + WF_MAX_TAIL;
 const WF_Z_X0 = 5.52 * UNIT;
 const WF_Z_X1 = POND_X1;
 const WF_X_Z0 = 3.52 * UNIT;
@@ -46,14 +48,14 @@ function makeWaterfallMaps() {
   const col = document.createElement('canvas');
   col.width = 16; col.height = 32;
   const ctx = col.getContext('2d')!;
-  const bands = ['#D2F0EE', '#E4F9F7', '#D6F2F0', '#ECFCFA'];
+  const bands = ['#DCF6F4', '#E3F8F6', '#DEF7F5', '#E7FAF8'];
   for (let x = 0; x < 16; x++) {
     ctx.fillStyle = bands[x % bands.length];
     ctx.fillRect(x, 0, 1, 32);
   }
   const streaks: [number, number, number][] = [
-    [1, 2, 5], [3, 14, 6], [5, 5, 4], [7, 20, 6], [9, 1, 5],
-    [11, 11, 7], [13, 22, 5], [14, 6, 4], [2, 26, 4], [10, 27, 4],
+    [1, 3, 4], [4, 15, 5], [7, 6, 3], [10, 21, 5], [13, 2, 4],
+    [2, 25, 3], [9, 12, 4], [14, 17, 4],
   ];
   ctx.fillStyle = '#FFFFFF';
   for (const [fx, fy, fh] of streaks) ctx.fillRect(fx, fy, 1, fh);
@@ -66,15 +68,15 @@ function makeWaterfallMaps() {
   map.generateMipmaps = false;
   map.colorSpace = SRGBColorSpace;
 
-  // 100% solid opaque (#FFFFFF) from top all the way down to 76% (ZERO fading at pond junction!), smooth fade only at very bottom
+  // 100% solid opaque (#FFFFFF) through the entire body so there are zero ribbon cutoffs or top seams; gentle mist only at the very bottom
   const alpha = document.createElement('canvas');
   alpha.width = 4; alpha.height = 64;
   const actx = alpha.getContext('2d')!;
   const grad = actx.createLinearGradient(0, 0, 0, 64);
   grad.addColorStop(0, '#FFFFFF');
-  grad.addColorStop(.76, '#FFFFFF');
-  grad.addColorStop(.92, '#787878');
-  grad.addColorStop(1, '#000000');
+  grad.addColorStop(.86, '#FFFFFF');
+  grad.addColorStop(.96, '#B8B8B8');
+  grad.addColorStop(1, '#686868');
   actx.fillStyle = grad;
   actx.fillRect(0, 0, 4, 64);
   const alphaMap = new CanvasTexture(alpha);
@@ -99,12 +101,12 @@ function buildCornerWaterfallSheet(mat: MeshLambertMaterial): FallSheet {
     samples.push({ ex: POND_X1, ez: WF_X_Z1 + (WF_X_Z0 - WF_X_Z1) * t, nx: 1, nz: 0 });
   }
 
-  // Independent flat-bottom rectangular strips so every vertical column ends in a crisp square voxel step!
+  // Unified solid sheet through WF_BODY_DROP; ONLY the final bottom row varies per strip into crisp square voxel steps!
   const stripCount = samples.length - 1;
-  const stripDropMult = [
-    .72, .88, 1.04, .92, 1.10, .98, 1.06,
-    1.14, 1.16, 1.12,
-    1.04, .94, 1.08, .90, 1.02, .82, .70,
+  const tailFrac = [
+    .08, .32, .62, .25, .82, .52, .74,
+    .94, 1.00, .90,
+    .68, .40, .78, .28, .58, .18, .05,
   ];
 
   const vertsPerStrip = (WF_TOTAL_ROWS + 1) * 2;
@@ -134,7 +136,7 @@ function buildCornerWaterfallSheet(mat: MeshLambertMaterial): FallSheet {
     const sR = samples[sIdx + 1];
     const uL = (sIdx / stripCount) * 2.1;
     const uR = ((sIdx + 1) / stripCount) * 2.1;
-    const stripDrop = WF_DROP * (stripDropMult[sIdx % stripDropMult.length] ?? 1);
+    const stripTail = WF_MAX_TAIL * (tailFrac[sIdx % tailFrac.length] ?? .5);
     const vOffset = sIdx * vertsPerStrip;
 
     for (let r = 0; r <= WF_TOTAL_ROWS; r++) {
@@ -150,17 +152,25 @@ function buildCornerWaterfallSheet(mat: MeshLambertMaterial): FallSheet {
         const ang = u * Math.PI * .5;
         ny = Math.cos(ang);
         nOut = Math.sin(ang);
+      } else if (r < WF_TOTAL_ROWS) {
+        // Unified body: 100% identical Y, push, normal, and UV across every strip (zero vertical ribbon seams!)
+        const bodyFrac = (r - WF_ARCH_ROWS) / (WF_DROP_ROWS - 1);
+        push = WF_OUT + Math.sin(bodyFrac * Math.PI * .5) * .04;
+        y = POND_Y - .30 - bodyFrac * (WF_BODY_DROP - .30);
+        ny = 0;
+        nOut = 1;
       } else {
-        const vFrac = (r - WF_ARCH_ROWS) / WF_DROP_ROWS;
-        push = WF_OUT + Math.sin(vFrac * Math.PI * .5) * .04;
-        y = POND_Y - .30 - vFrac * (stripDrop - .30);
+        // Only the very bottom edge extends into square voxel steps of varied lengths
+        push = WF_OUT + .04;
+        y = POND_Y - WF_BODY_DROP - stripTail;
         ny = 0;
         nOut = 1;
       }
-      const vCoord = r / WF_TOTAL_ROWS;
+      // World-space vertical UV so texture flows seamlessly across all strips with zero stretching difference
+      const vCoord = (POND_Y - y) / WF_DROP;
 
       // Pure deep turquoise at top junction (r=0..2) so pond->waterfall seam is 100% invisible!
-      const foamMix = r <= 2 ? 0 : Math.exp(-((r - WF_ARCH_ROWS - 1) ** 2) * .32) * .28;
+      const foamMix = r <= 2 ? 0 : Math.exp(-((r - WF_ARCH_ROWS - 1) ** 2) * .32) * .22;
       c.copy(r <= 2 ? deep : streamMid).lerp(foamTint, foamMix);
 
       for (let side = 0; side < 2; side++) {
