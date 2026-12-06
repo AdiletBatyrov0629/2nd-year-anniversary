@@ -105,10 +105,14 @@ export function makeActor(id: Anchor): Actor {
       v.box(-3,5,4,2,1,1,'#305c59').box(2,5,4,2,1,1,'#305c59').box(0,4,4,1,1,1,'#e9bea9');
       break;
     case 'bird':
-      v.box(-3,1,-3,7,5,7,'#e7a23b').box(-2,5,0,5,3,4,'#f2ba4c').box(-3,5,4,7,2,1,'#594032')
+      v.box(-3,1,-3,7,5,7,'#e7a23b').box(-2,5,0,5,3,5,'#f2ba4c')
         .box(-1,5,5,3,1,2,'#ed813f').box(-4,2,-2,1,3,5,'#af692f').box(4,2,-2,1,3,5,'#af692f')
-        .box(-2,2,-5,4,2,2,'#c97d32').box(-2,8,0,5,1,3,p.gold).box(-1,9,0,3,1,2,p.gold).box(0,10,0,1,1,1,cream);
-      eye(v,-2,6,5); eye(v,2,6,5);
+        .box(-2,2,-5,4,2,2,'#c97d32').box(-2,8,0,5,1,3,p.gold).box(-1,9,0,3,1,2,p.gold).box(0,10,0,1,1,1,cream)
+        // Cool 007 pixel sunglasses (jet-black frames, temples, bridge + crisp lens glint)
+        .box(-3,6,5,3,2,1,'#14121C').box(1,6,5,3,2,1,'#14121C').box(0,7,5,1,1,1,'#14121C')
+        .box(-3,7,2,1,1,3,'#14121C').box(3,7,2,1,1,3,'#14121C')
+        .box(-2,7,5,1,1,1,'#F5F7FF').box(-1,6,5,1,1,1,'#8ED8F8')
+        .box(2,7,5,1,1,1,'#F5F7FF').box(3,6,5,1,1,1,'#8ED8F8');
       break;
     case 'duck':
       v.box(-3,1,-3,7,5,7,'#c4b2d7').box(-3,5,-2,7,5,6,cream).box(-3,6,4,7,2,2,'#df9265')
