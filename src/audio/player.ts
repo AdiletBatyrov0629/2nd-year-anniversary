@@ -44,6 +44,8 @@ export class Player extends EventTarget {
       deck.media.addEventListener('ended', () => {
         if (deck === this.current && !this.pending) this.next(1, 0, true);
       });
+      deck.media.addEventListener('play', () => { if (deck === this.current) this.notify(); });
+      deck.media.addEventListener('pause', () => { if (deck === this.current) this.notify(); });
     }
   }
 

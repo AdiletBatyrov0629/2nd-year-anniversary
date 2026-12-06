@@ -40,15 +40,15 @@ const cloudTemplates: CloudSpec['blocks'][] = [
 ];
 
 const crescentBitmap = [
-  '...####..',
+  '....###..',
   '..#####..',
   '.####....',
-  '####.....',
-  '####.....',
-  '####.....',
+  '###......',
+  '###......',
+  '###......',
   '.####....',
   '..#####..',
-  '...####..',
+  '....###..',
 ];
 
 export class SkyBackdrop {
@@ -60,12 +60,12 @@ export class SkyBackdrop {
 
   constructor() {
     const rings = [
-      { angle: .42, radius: 13.4, y: -2.05, speed: .018, template: 0 },
-      { angle: 1.52, radius: 15.2, y: -1.15, speed: .014, template: 2 },
-      { angle: 2.55, radius: 12.8, y: -2.55, speed: .021, template: 1 },
-      { angle: 3.62, radius: 16.4, y: .75, speed: .013, template: 0 },
-      { angle: 4.78, radius: 14.0, y: -1.75, speed: .017, template: 2 },
-      { angle: 5.65, radius: 15.8, y: .35, speed: .015, template: 1 },
+      { angle: .42, radius: 11.4, y: -2.05, speed: .018, template: 0 },
+      { angle: 1.52, radius: 12.6, y: -1.15, speed: .014, template: 2 },
+      { angle: 2.55, radius: 10.8, y: -2.55, speed: .021, template: 1 },
+      { angle: 3.62, radius: 13.0, y: .75, speed: .013, template: 0 },
+      { angle: 4.78, radius: 11.8, y: -1.75, speed: .017, template: 2 },
+      { angle: 5.65, radius: 12.4, y: .35, speed: .015, template: 1 },
     ];
     let totalInstances = 0;
     for (let i = 0; i < rings.length; i++) {
@@ -100,20 +100,20 @@ export class SkyBackdrop {
         }
       }
     });
-    const moonGeo = moonVoxels.mesh(.26).geometry;
+    const moonGeo = moonVoxels.mesh(.20).geometry;
     const moon = new Mesh(moonGeo, new MeshBasicMaterial({ vertexColors: true }));
     const moonAnchor = new Group();
-    moonAnchor.position.set(-10.5, 6.8, -13.5);
+    moonAnchor.position.set(-1.83, 1.78, -8.96);
     moonAnchor.lookAt(9, 7.6, 13);
-    const halo = glow('#F3D39E', 5.2, .34);
+    const halo = glow('#F3D39E', 4.4, .34);
     halo.position.set(0, 0, -.3);
     moonAnchor.add(halo, moon);
     this.group.add(moonAnchor);
 
     const isleSpecs: [number, number, number, string, string, number][] = [
-      [14.5, -1.6, -11.5, '#5D4B66', '#7B7A72', .30],
-      [-15.0, -.7, 7.5, '#6A5A74', '#7B7A72', .26],
-      [12.5, 2.0, 13.5, '#5D4B66', '#6A5A74', .24],
+      [-7.9, -.8, -4.5, '#5D4B66', '#7B7A72', .26],
+      [1.7, -5.0, -6.5, '#6A5A74', '#7B7A72', .24],
+      [-4.8, -4.5, -8.5, '#5D4B66', '#6A5A74', .22],
     ];
     isleSpecs.forEach(([ix, iy, iz, rockColor, capColor, unit], index) => {
       const v = new Voxels();
