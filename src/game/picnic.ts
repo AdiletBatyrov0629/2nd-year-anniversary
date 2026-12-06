@@ -176,6 +176,7 @@ export function createPicnic(root: HTMLElement) {
   world.onMotion = (id, event) => {
     lastInput = world.time;
     if (event === 'void' && isInvader(id) && invaderClocks.has(id)) kick(id);
+    else if (event === 'splash') audio.creature('fish', 'land');
     else audio.creature(id, event);
   };
   world.onDrop = (id, x, z) => {
@@ -221,7 +222,7 @@ export function createPicnic(root: HTMLElement) {
       case 'rice': if (++taps.rice >= 2) collect(id); else { world.nudge(id); say(s.snacks.rice.step, s.snacks.rice.name, 2); } break;
       case 'wispA': case 'wispB':
         if (collected.has('octopus')) break;
-        wisps.add(id); world.nudge(id, palette.mint);
+        wisps.add(id); world.flashWisp(id);
         if (wisps.size === 2) world.lureOctopus();
         say(wisps.size === 2 ? s.wispReady : s.snacks.octopus.step, s.snacks.octopus.name, 3);
         break;

@@ -1,7 +1,7 @@
 import {
-  ACESFilmicToneMapping, CanvasTexture, Color, DirectionalLight, FogExp2, Group, HemisphereLight,
-  Mesh, MeshBasicMaterial, NearestFilter, Object3D, OrthographicCamera, PointLight, Raycaster,
-  Scene, Sprite, SpriteMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer
+  ACESFilmicToneMapping, AdditiveBlending, BoxGeometry, CanvasTexture, Color, DirectionalLight, FogExp2,
+  Group, HemisphereLight, Mesh, MeshBasicMaterial, NearestFilter, Object3D, OrthographicCamera,
+  PlaneGeometry, PointLight, Raycaster, Scene, Sprite, SpriteMaterial, SRGBColorSpace, Vector2, Vector3, WebGLRenderer
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { story } from '../content/story';
@@ -49,6 +49,27 @@ function makeSleepTexture() {
       if (row[x] === '#') ctx.fillRect(x * 2 + 1, y * 2 + 1, 2, 2);
     }
   });
+  const tex = new CanvasTexture(c);
+  tex.magFilter = NearestFilter;
+  tex.minFilter = NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+function makePixelRingTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 24;
+  const ctx = c.getContext('2d')!;
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < 24; x++) {
+      const d = Math.hypot(x - 11.5, y - 11.5);
+      if (d >= 8.5 && d <= 10.8) {
+        ctx.fillStyle = d >= 9.2 && d <= 10.1 ? '#FFFFFF' : 'rgba(184, 247, 228, 0.55)';
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+  }
   const tex = new CanvasTexture(c);
   tex.magFilter = NearestFilter;
   tex.minFilter = NearestFilter;
@@ -107,6 +128,35 @@ export class World {
     sp.visible = false;
     return sp;
   });
+  private readonly wispAuras = new Map<'wispA' | 'wispB', Sprite>();
+  private readonly wispLit = new Set<'wispA' | 'wispB'>();
+  private readonly wispPulses = new Map<'wispA' | 'wispB', number>();
+  private readonly ringTex = makePixelRingTexture();
+  private readonly wispRings = Array.from({ length: 2 }, () => {
+    const mat = new MeshBasicMaterial({
+      map: this.ringTex, color: '#9EF5DC', transparent: true, opacity: 0,
+      blending: AdditiveBlending, depthWrite: false,
+    });
+    const m = new Mesh(new PlaneGeometry(1, 1), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.visible = false;
+    return { mesh: m, mat, age: -1 };
+  });
+  private ringCursor = 0;
+  private readonly arcOrbs = (() => {
+    const geo = new BoxGeometry(.095, .095, .095);
+    return Array.from({ length: 8 }, () => {
+      const mat = new MeshBasicMaterial({ color: '#B8F7E4', transparent: true, opacity: .95 });
+      const mesh = new Mesh(geo, mat);
+      mesh.visible = false;
+      return {
+        mesh, mat,
+        start: new Vector3(), end: new Vector3(),
+        age: 0, delay: 0, duration: .65, active: false, lead: false, trailTimer: 0,
+      };
+    });
+  })();
+  private arcCursor = 0;
   private readonly accent = new Color();
   private readonly shadowFade=new Color();
   private readonly fitTarget = new Vector3(0,targetY,0);
@@ -152,7 +202,11 @@ export class World {
     const key=new DirectionalLight('#FFE4C4',1.92);
     key.position.set(4,9,6);
     this.scene.add(key, this.sky.group, this.stage);
-    this.stage.add(this.terrain.island,this.pond.mesh,this.particles.mesh,this.finale,this.finaleShow.group,this.flames.group,this.contacts,...this.sleepSprites);
+    this.stage.add(
+      this.terrain.island, this.pond.mesh, this.particles.mesh, this.finale, this.finaleShow.group,
+      this.flames.group, this.contacts, ...this.sleepSprites,
+      ...this.wispRings.map(r => r.mesh), ...this.arcOrbs.map(o => o.mesh)
+    );
     this.hot.position.set(0,1,0);
     this.stage.add(this.hot);
     this.lights[0].position.set(0,.96,0);
@@ -167,6 +221,7 @@ export class World {
         const aura=glow(p.mint,id==='octopus'?1.7:1.25,.46);
         aura.position.y=.4;
         actor.root.add(aura);
+        if (id==='wispA' || id==='wispB') this.wispAuras.set(id, aura);
       }
       actor.root.visible=!inactive.includes(id);
       this.actors.set(id,actor);
@@ -249,7 +304,9 @@ export class World {
   openChest() {this.chestOpened=!this.chestOpened;}
   private motionEffect(id:Anchor,event:MotionEvent) {
     const actor=this.actor(id);
-    if(event==='land' || event==='respawn') {
+    if(event==='splash') {
+      this.splashPond(actor.root.position.x,actor.root.position.z,1.25);
+    } else if(event==='land' || event==='respawn') {
       this.spark.copy(actor.root.position);
       this.spark.y+=event==='respawn' ? .18:.04;
       this.particles.burst(this.spark,event==='respawn'?p.mint:'#C7AB91',event==='respawn'?8:13);
@@ -265,6 +322,38 @@ export class World {
     const at=this.actor(id).root.position.clone();
     at.y+=.45;
     this.particles.burst(at,tint);
+  }
+
+  flashWisp(id: 'wispA' | 'wispB') {
+    this.wispLit.add(id);
+    this.wispPulses.set(id, 0);
+    this.effects.set(id, this.time + .53);
+    const wp = this.actor(id).root.position;
+    this.spark.set(wp.x, wp.y + .42, wp.z);
+    this.particles.burst(this.spark, '#9EF5DC', 14, false);
+    this.particles.burst(this.spark, '#FFE29A', 6, true);
+
+    const ring = this.wispRings[this.ringCursor++ % this.wispRings.length];
+    ring.age = 0;
+    ring.mesh.position.set(wp.x, wp.y + .22, wp.z);
+    ring.mesh.scale.setScalar(.3);
+    ring.mat.opacity = .95;
+    ring.mesh.visible = true;
+
+    const octo = this.actor('octopus').root.position;
+    for (let i = 0; i < 4; i++) {
+      const orb = this.arcOrbs[this.arcCursor++ % this.arcOrbs.length];
+      orb.start.set(wp.x, wp.y + .44, wp.z);
+      orb.end.set(octo.x, octo.y + .45, octo.z);
+      orb.age = 0;
+      orb.delay = i * .065;
+      orb.duration = .64;
+      orb.active = true;
+      orb.lead = i === 0;
+      orb.trailTimer = 0;
+      orb.mesh.visible = false;
+      orb.mat.color.set(i % 2 === 0 ? '#9EF5DC' : '#F4CC84');
+    }
   }
   wake() { this.sleeping=false; }
   lureOctopus() {this.motions.get('octopus')!.place(3.04,-.58);}
@@ -464,8 +553,9 @@ export class World {
       if(!root.visible) continue;
       const motion=this.motions.get(id);
       if(motion) {
-        motion.update(dt,t,this.walkers,(id==='duck'&&this.sleeping));
-        if(id==='fish' && !this.residents.has('fish') && !motion.airborne) {
+        const wave=motion.swimming ? this.pond.heightAt(root.position.x,root.position.z,t) : 0;
+        motion.update(dt,t,this.walkers,(id==='duck'&&this.sleeping),wave);
+        if(id==='fish' && !this.residents.has('fish') && !motion.airborne && !motion.swimming) {
           const up=this.fishUp();
           if(up!==this.fishWasUp) {
             this.fishWasUp=up;
@@ -474,7 +564,7 @@ export class World {
           root.position.y+=this.pond.heightAt(root.position.x,root.position.z,t)*.95;
         }
         const ground=this.map.getSurfaceY(root.position.x,root.position.z);
-        if(Number.isFinite(ground)) {
+        if(!motion.swimming && Number.isFinite(ground)) {
           const lift=Math.max(0,root.position.y-actor.footOffset-ground);
           const shadowScale=Math.max(.24,1-lift*.55);
           this.contact.position.set(root.position.x,ground+.009,root.position.z);
@@ -485,6 +575,29 @@ export class World {
         }
       } else if(id==='wispA' || id==='wispB') {
         root.position.y=actor.origin.y+.24+Math.sin(t*2+(id==='wispA'?2:0))*.18*scale;
+        const pulseAge=this.wispPulses.get(id);
+        const aura=this.wispAuras.get(id);
+        if(pulseAge!==undefined) {
+          const nextAge=pulseAge+dt;
+          if(nextAge>=.72) {
+            this.wispPulses.delete(id);
+            root.scale.setScalar(1);
+            if(aura) { aura.scale.setScalar(1.55); aura.material.opacity=.68; aura.material.color.set('#9EF5DC'); }
+          } else {
+            this.wispPulses.set(id, nextAge);
+            const prog=nextAge/.72;
+            const sq=Math.sin(prog*Math.PI*2)*Math.exp(-prog*2.2)*.42;
+            root.scale.set(1+sq, 1-sq*.8, 1+sq);
+            if(aura) {
+              aura.scale.setScalar(1.3 + Math.sin(prog*Math.PI)*1.8);
+              aura.material.opacity=Math.min(1, .55 + Math.sin(prog*Math.PI)*.45);
+              aura.material.color.set(prog < .35 ? '#FFE59E' : '#9EF5DC');
+            }
+          }
+        } else if(this.wispLit.has(id) && aura) {
+          aura.scale.setScalar(1.5 + Math.sin(t*4)*.15);
+          aura.material.opacity=.62 + Math.sin(t*4)*.1;
+        }
       } else if(actor.lid) {
         actor.lid.rotation.x+=((this.chestOpened?-0.83:0)-actor.lid.rotation.x)*Math.min(1,dt*10);
       }
@@ -506,6 +619,35 @@ export class World {
       (sp.material as {opacity:number}).opacity=.35+.65*pulse;
       sp.scale.setScalar(.75+.45*pulse);
     });
+    for(const ring of this.wispRings) {
+      if(ring.age<0) continue;
+      ring.age+=dt;
+      if(ring.age>=.65) { ring.age=-1; ring.mesh.visible=false; continue; }
+      const p=ring.age/.65;
+      ring.mesh.scale.setScalar(.3+p*2.1);
+      ring.mat.opacity=(1-p)*.95;
+    }
+    for(const orb of this.arcOrbs) {
+      if(!orb.active) continue;
+      if(orb.delay>0) { orb.delay-=dt; continue; }
+      orb.age+=dt;
+      const p=orb.age/orb.duration;
+      if(p>=1) {
+        orb.active=false; orb.mesh.visible=false;
+        if(orb.lead) this.nudge('octopus', '#9EF5DC');
+        continue;
+      }
+      orb.mesh.visible=true;
+      const arc=Math.sin(p*Math.PI)*1.28;
+      orb.mesh.position.lerpVectors(orb.start,orb.end,p);
+      orb.mesh.position.y+=arc;
+      orb.mesh.rotation.set(t*5,t*7,0);
+      orb.trailTimer+=dt;
+      if(orb.trailTimer>=.05) {
+        orb.trailTimer=0;
+        this.particles.burst(orb.mesh.position,'#9EF5DC',1,true);
+      }
+    }
     this.particles.update(dt);
   }
 }

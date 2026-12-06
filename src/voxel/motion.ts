@@ -10,8 +10,8 @@ export const invaders=['chocolate','chocolateB'] as const;
 export type Invader=typeof invaders[number];
 export const isInvader=(id:Anchor):id is Invader=>id==='chocolate'||id==='chocolateB';
 export const movable:Anchor[]=['catA','catB','rice','duck','bird','boss','pinata','octopus','fish',...invaders,'sweet'];
-export type MotionEvent='grab'|'land'|'void'|'respawn';
-type Phase='IDLE'|'MOVE'|'HELD'|'FALLING';
+export type MotionEvent='grab'|'land'|'void'|'respawn'|'splash';
+type Phase='IDLE'|'MOVE'|'HELD'|'FALLING'|'SWIM';
 const floorGap=.01;
 
 export class Motion {
@@ -31,6 +31,8 @@ export class Motion {
   private facing=0;
   private yaw=0;
   private fishPond=false;
+  private swimTime=0;
+  private midSplash=false;
 
   constructor(readonly id:Anchor,readonly actor:Actor,private readonly map:IslandMap,
     private readonly notify:(id:Anchor,event:MotionEvent)=>void) {
@@ -38,7 +40,12 @@ export class Motion {
   }
 
   get held() {return this.phase==='HELD';}
+  get swimming() {return this.phase==='SWIM';}
   get airborne() {return this.held||this.phase==='FALLING';}
+
+  private inPond(x:number,z:number) {
+    return x>=5.6*UNIT && x<=10.4*UNIT && z>=2.6*UNIT && z<=7.4*UNIT;
+  }
 
   private allowed(x:number,z:number) {
     if(this.fishPond) return x>=6.5*UNIT && x<=9.5*UNIT && z>=3.5*UNIT && z<=6.5*UNIT && this.map.getSurfaceY(x,z)<-.8;
@@ -73,7 +80,7 @@ export class Motion {
     this.target=this.cell;
     this.previous=undefined;
     this.phase='IDLE';this.wait=.35+Math.random()*.7;
-    this.voidTime=0;this.respawning=false;this.kicked=false;this.squash=0;
+    this.voidTime=0;this.respawning=false;this.kicked=false;this.squash=0;this.swimTime=0;this.midSplash=false;
     const {root,footOffset}=this.actor;
     root.position.set(this.cell.x*UNIT,this.cell.y+footOffset+floorGap,this.cell.z*UNIT);
     root.scale.setScalar(1);
@@ -131,8 +138,28 @@ export class Motion {
     this.facing=Math.atan2(goal.x-this.cell.x,goal.z-this.cell.z);
   }
 
-  update(dt:number,t:number,others:readonly Motion[],locked=false) {
+  update(dt:number,t:number,others:readonly Motion[],locked=false,waveOffset=0) {
     const {root,footOffset}=this.actor;
+    if(this.phase==='SWIM') {
+      this.swimTime-=dt;
+      const sq=this.squash>0?Math.sin(Math.min(1,this.squash)*Math.PI/2)*.28:0;
+      this.squash=Math.max(0,this.squash-dt*2.7);
+      root.scale.set(1+sq,1-sq,1+sq);
+      root.position.y=-.58+waveOffset+footOffset*.52+Math.sin(t*5.2)*.03;
+      root.rotation.set(Math.cos(t*5.2)*.09,this.facing+Math.sin(t*2.5)*.25,Math.sin(t*7.2)*.18);
+      if(this.swimTime<1.3 && !this.midSplash) {
+        this.midSplash=true;
+        this.notify(this.id,'splash');
+      }
+      if(this.swimTime<=0) {
+        const shore=this.nearestSafe(root.position.x,root.position.z);
+        this.phase='FALLING';this.voidTime=0;this.respawning=false;
+        this.velocity.set((shore.x*UNIT-root.position.x)*1.45,4.3,(shore.z*UNIT-root.position.z)*1.45);
+        this.facing=Math.atan2(this.velocity.x,this.velocity.z);
+        this.notify(this.id,'splash');
+      }
+      return;
+    }
     if(this.phase==='HELD') {
       this.velocity.x+=(38*(this.holdAt.x-root.position.x)-12*this.velocity.x)*dt;
       this.velocity.y+=(38*(this.holdAt.y-root.position.y)-12*this.velocity.y)*dt;
@@ -156,6 +183,18 @@ export class Motion {
         return;
       }
       const {x,z}=root.position;
+      if(!this.fishPond && this.velocity.y<=0 && this.inPond(x,z) && root.position.y<=-.58+footOffset*.55) {
+        this.phase='SWIM';
+        this.swimTime=2.4+Math.random()*.65;
+        this.midSplash=false;
+        this.squash=1.15;
+        this.velocity.set(0,0,0);
+        root.position.x=clamp(x,6.35*UNIT,9.65*UNIT);
+        root.position.z=clamp(z,3.35*UNIT,6.65*UNIT);
+        root.position.y=-.58+footOffset*.52;
+        this.notify(this.id,'splash');
+        return;
+      }
       const ground=this.support(x,z)+footOffset+floorGap;
       const fromGround=this.support(fromX,fromZ)+footOffset+floorGap;
       if(Number.isFinite(ground) && ground>fromGround+.03 && fromY<ground && root.position.y<ground) {
