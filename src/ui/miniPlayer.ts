@@ -39,6 +39,7 @@ export class MiniPlayer {
         short.classList.toggle('overflow',short.scrollWidth>short.parentElement!.clientWidth);
       }
       const starts=player.playing;
+      root.classList.toggle('blocked',player.blocked&&!starts);
       if(playing!==starts) {
         playing=starts;
         root.classList.toggle('playing',playing);

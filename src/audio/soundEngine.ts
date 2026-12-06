@@ -10,7 +10,8 @@ export class SoundEngine {
   private nextCrackle=0;
 
   muted = false;
-  get audioContext() {return this.context;}
+  get audioContext() { return this.context; }
+  get state(): AudioContextState | 'uninitialized' { return this.context?.state ?? 'uninitialized'; }
 
   unlock() {
     if (!this.context) {
@@ -18,22 +19,30 @@ export class SoundEngine {
       if (!Audio) return;
       const ctx = this.context = new Audio();
       this.master = ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : .48;
+      this.master.gain.value = this.muted ? 0 : .52;
       this.master.connect(ctx.destination);
-      this.noise = ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);
+      this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const samples = this.noise.getChannelData(0);
-      for (let i=0;i<samples.length;i++) samples[i] = Math.random()*2-1;
+      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
     }
-    if (this.context.state === 'suspended') void this.context.resume().catch(() => {});
+    if (this.context.state !== 'running') {
+      void this.context.resume().catch(err => console.warn('[audio] resume failed', err));
+    }
   }
 
   toggle() {
     this.unlock();
     this.muted = !this.muted;
-    if (this.context && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : .48,this.context.currentTime,.04);
+    if (this.context && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : .52, this.context.currentTime, .04);
+  }
+
+  private ensureRunning() {
+    if (!this.context) this.unlock();
+    else if (this.context.state !== 'running') void this.context.resume().catch(() => {});
   }
 
   private tone(freq: number, duration: number, volume: number, type: OscillatorType = 'triangle', delay = 0, end = freq) {
+    this.ensureRunning();
     if (!this.context || !this.master || this.muted) return;
     const t = this.context.currentTime+delay;
     const osc = this.context.createOscillator(), gain = this.context.createGain();
@@ -49,6 +58,7 @@ export class SoundEngine {
   }
 
   private crackle(freq: number, volume: number, duration: number) {
+    this.ensureRunning();
     if (!this.context || !this.master || !this.noise || this.muted) return;
     const t=this.context.currentTime;
     const source=this.context.createBufferSource(), filter=this.context.createBiquadFilter(), gain=this.context.createGain();
@@ -67,6 +77,7 @@ export class SoundEngine {
   }
 
   play(kind: 'tap'|'catch'|'kick'|'alert'|'flip'|'land'|'party') {
+    this.ensureRunning();
     switch (kind) {
       case 'tap': this.tone(265,.09,.09,'triangle',0,420); break;
       case 'catch': [392,493.88,587.33,784].forEach((f,i)=>this.tone(f,.33,.11,'triangle',i*.045)); break;
@@ -83,6 +94,7 @@ export class SoundEngine {
   }
 
   tension(on: boolean) {
+    this.ensureRunning();
     const ctx=this.context;
     if (!ctx || !this.master) return;
     if (!on && this.drone) {
@@ -114,6 +126,7 @@ export class SoundEngine {
   }
 
   creature(id:string,action:'tap'|'grab'|'land'|'void'|'respawn') {
+    this.ensureRunning();
     if(action==='void') {this.tone(785,.48,.080,'sine',0,119);return;}
     if(action==='respawn') {this.tone(680,.21,.052,'sine',0,1100);return;}
 
@@ -131,6 +144,7 @@ export class SoundEngine {
   }
 
   wood() {
+    this.ensureRunning();
     this.crackle(460,.15,.12);
     this.tone(95,.16,.11,'triangle',0,69);
   }

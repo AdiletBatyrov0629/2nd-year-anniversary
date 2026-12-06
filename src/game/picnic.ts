@@ -20,7 +20,13 @@ export function createPicnic(root: HTMLElement) {
   const hud=new Hud(root,audio);
   const world=new World(hud.stage);
   const player=new Player();
+  const ensureAudio=()=>{audio.unlock();player.bind(audio.audioContext);};
+  player.setUnlock(ensureAudio);
   const music=new MiniPlayer(hud.music,player,tune);
+  (window as Window & {__audioDiag?:()=>unknown}).__audioDiag=()=>({
+    ctxState:audio.state,muted:audio.muted,playing:player.playing,blocked:player.blocked,
+    error:player.error,track:player.track.file,time:player.currentTime,duration:player.duration,
+  });
   const invaderClocks=new Map<Invader,number>();
   let spawnWaves=true, waveNumber=0;
   const coinScene=new Scene();
@@ -98,13 +104,13 @@ export function createPicnic(root: HTMLElement) {
   hud.say(s.author.catA,s.intro[0],0,{label:s.next,run:()=>
     hud.say(s.author.catB,s.intro[1],1,{label:s.begin,run:start})});
   function unlock(event:Event) {
-    audio.unlock();
-    player.bind(audio.audioContext);
+    ensureAudio();
     if(!(event.target instanceof Element) || !hud.music.contains(event.target)) player.firstGesture();
   }
-  document.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse') unlock(event);},{passive:true});
-  document.addEventListener('pointerup',unlock,{passive:true,capture:true});
-  document.addEventListener('keydown',unlock,{passive:true});
+  document.addEventListener('pointerdown',unlock,{passive:true,capture:true});
+  document.addEventListener('touchstart',unlock,{passive:true,capture:true});
+  document.addEventListener('click',unlock,{passive:true,capture:true});
+  document.addEventListener('keydown',unlock,{passive:true,capture:true});
 
   function openCoin() {
     if(hud.coin.open) return;
