@@ -112,8 +112,14 @@
   .coin { text-align: center; }
   .coin-view { height: min(205px,30dvh); }
   .coin-view canvas { display: block; width: 100%; height: 100%; }
-  .choices { display: flex; justify-content: center; gap: 9px; margin-bottom: 8px; }
-  .choices button { flex: 1; }
+  .choices, .coin-actions { display: flex; justify-content: center; gap: 9px; margin-bottom: 8px; }
+  .choices button, .coin-actions button { flex: 1; }
+  .lucky[aria-pressed="true"] {
+    color: #F4CC84; border-color: #E5A95C; background: #2D2129;
+    box-shadow: inset 2px 2px 0 #5C3E2A, inset -2px -2px 0 #160F10, 0 0 0 2px #140F1F;
+  }
+  .coin.lost [data-coin-status] { color: #F08A92; }
+  .coin [data-retry] { border-color: #E5A95C; color: #F4CC84; }
   .letter-date { margin-bottom: 9px; color: #F4CC84; letter-spacing: .05em; font-size: 13px; }
   .letter-sign { display: flex; align-items: center; gap: 12px; margin: 16px 0 14px; }
   .letter-sign span { flex: 1; height: 2px; background: rgba(246, 140, 184, .35); }

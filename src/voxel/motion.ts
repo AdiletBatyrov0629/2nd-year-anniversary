@@ -9,7 +9,7 @@ const corners=[[1,1],[-1,1],[1,-1],[-1,-1]] as const;
 export const invaders=['chocolate','chocolateB'] as const;
 export type Invader=typeof invaders[number];
 export const isInvader=(id:Anchor):id is Invader=>id==='chocolate'||id==='chocolateB';
-export const movable:Anchor[]=['catA','catB','rice','duck','bird','boss','pinata','octopus','fish',...invaders,'sweet'];
+export const movable:Anchor[]=['catA','catB','rice','duck','bird','boss','octopus','fish',...invaders,'sweet'];
 export type MotionEvent='grab'|'land'|'void'|'respawn'|'splash';
 type Phase='IDLE'|'MOVE'|'HELD'|'FALLING'|'SWIM';
 const floorGap=.01;

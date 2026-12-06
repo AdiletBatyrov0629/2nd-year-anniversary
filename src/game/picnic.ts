@@ -35,14 +35,17 @@ export function createPicnic(root: HTMLElement) {
   coinCamera.position.z = 8;
   const collected = new Set<Snack>();
   const wisps = new Set<Anchor>();
-  const taps = { rice: 0, bush: 0, duck: 0, pinata: 0 };
-  let started = false, finished = false, picnic = false, hatched = false;
+  const taps = { rice: 0, bush: 0, duck: 0 };
+  let started = false, finished = false, picnic = false, useLucky = false;
   let nextInvader = 16, kicked = 0, lastInput = 0, stickerUntil = 0;
   let lastFrame = performance.now(), lastSpark = 0;
   const status = hud.coin.querySelector<HTMLElement>('[data-coin-status]')!;
   const choices = hud.coin.querySelector<HTMLElement>('.choices')!;
   const lucky = hud.coin.querySelector<HTMLButtonElement>('[data-lucky]')!;
   const accept = hud.coin.querySelector<HTMLButtonElement>('[data-accept]')!;
+  const loseActions = hud.coin.querySelector<HTMLElement>('[data-lose-actions]')!;
+  const retry = hud.coin.querySelector<HTMLButtonElement>('[data-retry]')!;
+  const retreat = hud.coin.querySelector<HTMLButtonElement>('[data-retreat]')!;
   const say = (copy: string, name: string = s.author.world, voice = 0) => hud.say(name, copy, voice);
   const lineCursor = new Map<string, number>();
   const nextLine = (key: string, lines: readonly string[]) => {
@@ -53,8 +56,15 @@ export function createPicnic(root: HTMLElement) {
   const buzz = (ms: number) => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.(ms); };
   const coin = new CoinFlip(audio, copy => {
     status.textContent = copy;
-    choices.hidden = true; lucky.hidden = true;
-  }, () => { accept.hidden = false; accept.focus(); }, () => {
+    if (copy === s.coin.tossing) { choices.hidden = true; lucky.hidden = true; }
+  }, won => {
+    if (won) {
+      accept.hidden = false; accept.focus();
+    } else {
+      hud.coin.classList.add('lost');
+      loseActions.hidden = false; retry.focus();
+    }
+  }, () => {
     hud.coin.classList.add('landed');
     world.particles.burst(new Vector3(0, .65, 0), palette.gold, 21);
   });
@@ -93,10 +103,10 @@ export function createPicnic(root: HTMLElement) {
       if (finished) world.nudge(id, palette.mint);
       return;
     }
-    const location = id === 'bird' && taps.bush < 2 ? 'bush' : id === 'boss' && !hatched ? 'pinata' : id;
+    const location = id === 'bird' && taps.bush < 2 ? 'bush' : id;
     world.focus(location);
     stickerUntil = world.time + 4;
-    say(id === 'boss' && hatched ? s.coin.title : s.snacks[id].hint, s.snacks[id].name);
+    say(id === 'boss' && collected.size >= 5 ? s.coin.title : s.snacks[id].hint, s.snacks[id].name);
     audio.play('tap');
   }
   for (const [id, button] of hud.food) button.addEventListener('click', () => hint(id));
@@ -122,24 +132,49 @@ export function createPicnic(root: HTMLElement) {
   document.addEventListener('click', unlock, { passive: true, capture: true });
   document.addEventListener('keydown', unlock, { passive: true, capture: true });
 
-  function openCoin() {
-    if (hud.coin.open) return;
-    hud.coin.classList.remove('landed');
-    choices.hidden = false; lucky.hidden = false; accept.hidden = true;
+  function resetCoinUi() {
+    hud.coin.classList.remove('landed', 'lost');
+    choices.hidden = false;
+    lucky.hidden = false;
+    accept.hidden = true;
+    loseActions.hidden = true;
+    lucky.setAttribute('aria-pressed', String(useLucky));
     status.textContent = s.coin.choose;
-    hud.coin.showModal();
-    coin.open();
   }
-  hud.coin.querySelectorAll<HTMLButtonElement>('[data-side]').forEach(button =>
-    button.addEventListener('click', () => coin.choose(button.dataset.side as Side)));
-  lucky.addEventListener('click', () => coin.choose(Math.random() < .5 ? 'heads' : 'tails', true));
-  accept.addEventListener('click', () => {
+  function closeCoinModal() {
     coin.close();
     hud.coin.close();
     coinRenderer?.domElement.remove();
     coinRenderer?.dispose();
     coinRenderer?.forceContextLoss();
     coinRenderer = undefined;
+  }
+  function openCoin() {
+    if (hud.coin.open) return;
+    useLucky = false;
+    resetCoinUi();
+    hud.coin.showModal();
+    coin.open(false);
+  }
+  hud.coin.querySelectorAll<HTMLButtonElement>('[data-side]').forEach(button =>
+    button.addEventListener('click', () => coin.choose(button.dataset.side as Side, useLucky)));
+  lucky.addEventListener('click', () => {
+    useLucky = !useLucky;
+    lucky.setAttribute('aria-pressed', String(useLucky));
+    coin.setLucky(useLucky);
+    audio.play('tap');
+  });
+  retry.addEventListener('click', () => {
+    audio.play('tap');
+    resetCoinUi();
+    coin.reset(useLucky);
+  });
+  retreat.addEventListener('click', () => {
+    audio.play('tap');
+    closeCoinModal();
+  });
+  accept.addEventListener('click', () => {
+    closeCoinModal();
     collect('boss');
   });
   hud.letter.addEventListener('close', () => { picnic = true; });
@@ -251,16 +286,16 @@ export function createPicnic(root: HTMLElement) {
         if (++taps.duck >= 2) collect('duck'); else { world.wake(); world.nudge('duck'); say(s.snacks.duck.step, s.snacks.duck.name, 5); }
         break;
       case 'fish': if (world.fishUp()) collect(id); else { world.nudge(id, '#77c8ce'); say(s.snacks.fish.step, s.snacks.fish.name, 6); } break;
-      case 'pinata':
-        if (collected.size < 5) { hint(snacks.find(snack => snack !== 'boss' && !collected.has(snack))!); break; }
-        world.nudge(id); buzz(23);
-        if (++taps.pinata >= 3) {
-          hatched = true; world.reveal('pinata', false); world.reveal('boss'); world.nudge('boss', palette.mint);
-          world.focus('boss'); stickerUntil = world.time + 4;
-          say(s.bossAppears, s.pinata, 7);
-        } else say(s.snacks.boss.step, s.pinata, 7);
+      case 'boss':
+        if (collected.size < 5) {
+          world.nudge('boss');
+          hint(snacks.find(snack => snack !== 'boss' && !collected.has(snack))!);
+          break;
+        }
+        world.nudge('boss', palette.gold);
+        say(s.bossAppears, s.snacks.boss.name, 7);
+        openCoin();
         break;
-      case 'boss': openCoin(); break;
       case 'catA': case 'catB':
         say(nextLine(id, s.cats[id]), s.author[id], id === 'catA' ? 0 : 1);
         world.nudge(id);
@@ -298,7 +333,7 @@ export function createPicnic(root: HTMLElement) {
     }
     const pending = idleOrder.find(id => !collected.has(id));
     const idle = t - lastInput > 6 && started && !finished ? pending : undefined;
-    world.idleId = idle === 'bird' && taps.bush < 2 ? 'bush' : idle === 'boss' && !hatched ? 'pinata' : idle;
+    world.idleId = idle === 'bird' && taps.bush < 2 ? 'bush' : idle;
     if (world.idleId && t - lastSpark > 3) { lastSpark = t; world.nudge(world.idleId); }
     marker(hud.marker, t < stickerUntil ? world.focusId : undefined, 1.53);
     hud.sleep.hidden = true;

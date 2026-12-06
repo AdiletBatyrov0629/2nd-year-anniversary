@@ -23,7 +23,7 @@ const rocks = [p.rock, p.rockShade, p.lilac];
 
 export const anchors = {
   rice: [-6, 1, 4], octopus: [8, 0, -3], bird: [-8, 0, -4],
-  duck: [5, 1, 5], fish: [8, -2, 5], pinata: [1, 3, -8],
+  duck: [5, 1, 5], fish: [8, -2, 5],
   boss: [1, 3, -8], bush: [-8, 0, -4], lantern: [5, 1, 6],
   radio: [-5, 1, -1], wispA: [7, 1, -5], wispB: [9, 1, -2],
   chocolate: [11, -1, 1], chocolateB: [-10, 0, -2], sweet: [3, 1, 3],

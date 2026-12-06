@@ -21,7 +21,7 @@ import { FinaleShow } from './finale';
 export const cast = Object.keys(anchors) as Anchor[];
 const targetY = -.45;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const inactive:Anchor[]=['boss','bird',...invaders,'sweet'];
+const inactive:Anchor[]=['bird',...invaders,'sweet'];
 const picnic: Anchor[] = ['rice','octopus','bird','duck','fish','boss'];
 
 function makeSleepTexture() {
@@ -496,7 +496,6 @@ export class World {
     this.desiredCamera.copy(this.original);
     this.steering=true;
     this.focusId=undefined;
-    this.reveal('pinata',false);
     this.reveal('bush',false);
     for (const id of picnic) {if(!this.residents.has(id)) this.setPicnicSpot(id);this.reveal(id);}
     this.particles.burst(new Vector3(0,1,0),p.mint,28,true);

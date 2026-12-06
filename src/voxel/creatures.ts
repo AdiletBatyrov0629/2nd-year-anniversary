@@ -9,17 +9,13 @@ const eye = (v: Voxels,x: number,y: number,z: number) => v.box(x,y,z,1,1,1,dark)
 
 export type Actor = { root: Group; origin: Vector3; footOffset:number; radius:number; lid?:Group };
 
-function cat(v: Voxels, coat: string, stripe: string, boss: boolean) {
+function cat(v: Voxels, coat: string, stripe: string) {
   v.box(-4,2,-4,9,6,9,coat).box(-3,6,1,7,4,5,coat);
   for (const x of [-3,2]) for (const z of [-3,2]) v.box(x,0,z,2,3,2,coat);
   v.box(-3,10,2,2,3,2,coat).box(2,10,2,2,3,2,coat).box(-3,10,4,1,2,1,'#d9908a').box(3,10,4,1,2,1,'#d9908a');
   v.box(3,3,-6,2,2,3,coat).box(3,5,-6,2,4,2,coat).box(1,8,-5,4,2,2,stripe);
   for (const z of [-3,-1,1]) v.box(-2,8,z,4,1,1,stripe);
   v.box(0,7,6,1,1,1,'#e896a4');
-  if (boss) {
-    v.box(-4,2,-5,9,5,1,'#252033').box(-5,2,-3,1,5,7,'#33273f').box(5,2,-3,1,5,7,'#33273f');
-    v.box(-2,10,3,5,1,2,p.ochre).box(-2,11,4,1,2,1,p.gold).box(0,11,4,1,3,1,p.gold).box(2,11,4,1,2,1,p.gold).box(0,11,2,2,1,1,p.moss);
-  }
 }
 
 function makeMaxiTeaBottle() {
@@ -52,8 +48,8 @@ export function makeActor(id: Anchor): Actor {
   const origin = new Vector3(...anchors[id]).multiplyScalar(UNIT);
   let lid: Group | undefined;
   switch (id) {
-    case 'catA': case 'catB': case 'boss':
-      cat(v,id==='catA'?'#82738e':id==='catB'?'#bd7540':'#81718e',id==='catB'?'#88502e':'#584960',id==='boss');
+    case 'catA': case 'catB':
+      cat(v,id==='catA'?'#82738e':'#bd7540',id==='catB'?'#88502e':'#584960');
       eye(v,-2,8,6); eye(v,2,8,6);
       break;
     case 'rice':
@@ -86,12 +82,24 @@ export function makeActor(id: Anchor): Actor {
         .box(-1,2,5,1,1,1,'#F2E7D3').box(1,2,5,1,1,1,'#F2E7D3').box(0,1,5,1,1,2,p.red);
       eye(v,-2,4,5); eye(v,2,5,5);
       break;
-    case 'pinata': {
+    case 'boss': {
+      // Crowned Unicorn final boss with golden Caesar crouton crown + lettuce leaf
       for (const x of [-3,2]) for (const z of [-4,2]) v.box(x,0,z,2,4,2,'#8972bc');
       for (let y=3;y<8;y++) v.box(-4,y,-5,9,1,10,['#ad8cc4','#938bca','#cab0dc'][y%3]);
       v.box(-3,7,2,7,5,4,'#b79dce').box(-3,7,6,7,2,2,'#d99eb7')
-        .box(-3,12,3,2,2,2,'#b79dce').box(2,12,3,2,2,2,'#b79dce').box(0,12,5,1,3,1,p.gold)
-        .box(-2,8,0,5,4,2,'#7777ba').box(-2,10,2,6,3,1,'#8eaae2').box(0,5,-7,3,3,2,'#9580c4')
+        // Outer unicorn ears leaving x=-2..2 clear for the crown
+        .box(-3,12,3,1,2,2,'#b79dce').box(3,12,3,1,2,2,'#b79dce')
+        .box(-3,12,4,1,1,1,'#e595ab').box(3,12,4,1,1,1,'#e595ab')
+        // Bright ivory-gold unicorn horn in front of the crown (z=5)
+        .box(0,12,5,1,3,1,'#FFF1B8')
+        // Golden Caesar crouton crown seated cleanly behind horn & between ears (z=3..4)
+        .box(-2,12,3,5,1,2,p.ochre)
+        .box(-2,13,3,1,2,2,p.gold).box(0,13,3,1,3,2,p.gold).box(2,13,3,1,2,2,p.gold)
+        .box(-1,13,4,1,1,1,'#E8B86B').box(1,13,4,1,1,1,'#E8B86B')
+        // Little Caesar lettuce leaf tucked into the crown
+        .box(1,13,3,1,2,1,'#6FAF5A').box(2,14,2,1,1,1,'#84C66B')
+        // Flowing mane, tail & rainbow cutie mark
+        .box(-2,8,0,5,4,2,'#7777ba').box(-2,10,2,5,2,1,'#8eaae2').box(0,5,-7,3,3,2,'#9580c4')
         .box(5,5,-1,1,1,3,p.mint).box(5,6,0,1,1,2,p.gold).box(5,7,1,1,1,1,'#e595ab');
       eye(v,-2,10,6); eye(v,2,10,6);
       break;
