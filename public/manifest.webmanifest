@@ -1,0 +1,13 @@
+{
+  "name": "03:11 · Остров Снэков",
+  "short_name": "Остров Снэков",
+  "lang": "ru",
+  "start_url": "./",
+  "display": "standalone",
+  "theme_color": "#14111A",
+  "background_color": "#14111A",
+  "icons": [
+    {"src":"favicon.svg","sizes":"any","type":"image/svg+xml"},
+    {"src":"apple-touch-icon.png","sizes":"180x180","type":"image/png"}
+  ]
+}
