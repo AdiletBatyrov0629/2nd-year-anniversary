@@ -1,8 +1,9 @@
 import { playlist, trackUrl, type Station } from './playlist';
 
 type Deck = { media: HTMLAudioElement; gain?: GainNode };
-const fadeSeconds = 2.5;
-const level = .48;
+const fadeSeconds = 2.2;
+const uiFadeSeconds = .22;
+const level = .78;
 
 export class Player extends EventTarget {
   private readonly decks: Deck[] = [{ media: new Audio() }, { media: new Audio() }];
@@ -12,6 +13,7 @@ export class Player extends EventTarget {
   private active = 0;
   private index = 0;
   private timer = 0;
+  private pauseTimer = 0;
   private generation = 0;
   private pending = false;
   private attempted = false;
@@ -51,7 +53,7 @@ export class Player extends EventTarget {
 
   private get current() { return this.decks[this.active]; }
   get track() { return playlist[this.station][this.index]; }
-  get playing() { return !this.current.media.paused && !this.current.media.ended; }
+  get playing() { return !this.current.media.paused && !this.current.media.ended && !this.pauseTimer; }
   get currentTime() { return this.current.media.currentTime; }
   get duration() { return this.current.media.duration; }
   get progress() {
@@ -65,16 +67,19 @@ export class Player extends EventTarget {
     this.beforePlay = fn;
   }
 
-  bind(context?: AudioContext) {
+  bind(context?: AudioContext, destination?: AudioNode) {
     if (!context || this.context) return;
     this.context = context;
+    const now = context.currentTime;
     this.output = context.createGain();
-    this.output.gain.value = this.muted ? 0 : level;
-    this.output.connect(context.destination);
+    this.output.gain.setValueAtTime(.0001, now);
+    this.output.gain.linearRampToValueAtTime(this.muted ? .0001 : level, now + uiFadeSeconds);
+    this.output.connect(destination ?? context.destination);
     for (const deck of this.decks) {
       deck.media.volume = 1;
       deck.media.muted = false;
       deck.gain = context.createGain();
+      deck.gain.gain.setValueAtTime(1, now);
       context.createMediaElementSource(deck.media).connect(deck.gain);
       deck.gain.connect(this.output);
     }
@@ -89,19 +94,42 @@ export class Player extends EventTarget {
   setMuted(value: boolean) {
     this.beforePlay?.();
     this.muted = value;
-    if (this.context && this.output) this.output.gain.setTargetAtTime(value ? 0 : level, this.context.currentTime, .045);
-    else for (const { media } of this.decks) media.muted = value;
+    if (this.context && this.output) {
+      const now = this.context.currentTime;
+      const g = this.output.gain;
+      const current = Math.max(.0001, g.value);
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(current, now);
+      g.linearRampToValueAtTime(value ? .0001 : level, now + uiFadeSeconds);
+    } else {
+      for (const { media } of this.decks) media.muted = value;
+    }
     this.notify();
+  }
+
+  private clearPauseTimer() {
+    if (this.pauseTimer) {
+      window.clearTimeout(this.pauseTimer);
+      this.pauseTimer = 0;
+    }
   }
 
   private stopFade() {
     window.clearTimeout(this.timer);
     this.timer = 0;
-    this.decks[1 - this.active].media.pause();
-    const gain = this.current.gain?.gain;
-    if (gain && this.context) {
-      gain.cancelScheduledValues(this.context.currentTime);
-      gain.value = 1;
+    const standby = this.decks[1 - this.active];
+    standby.media.pause();
+    const now = this.context?.currentTime;
+    if (now !== undefined && standby.gain) {
+      standby.gain.gain.cancelScheduledValues(now);
+      standby.gain.gain.setValueAtTime(.0001, now);
+    }
+    const curGain = this.current.gain?.gain;
+    if (curGain && now !== undefined) {
+      const cur = Math.max(.0001, curGain.value);
+      curGain.cancelScheduledValues(now);
+      curGain.setValueAtTime(cur, now);
+      curGain.linearRampToValueAtTime(1, now + .08);
     }
   }
 
@@ -109,10 +137,31 @@ export class Player extends EventTarget {
     this.beforePlay?.();
     this.attempted = true;
     if (this.playing || this.pending) {
-      this.generation++;
+      const generation = ++this.generation;
       this.pending = false;
-      this.stopFade();
-      this.current.media.pause();
+      this.clearPauseTimer();
+      window.clearTimeout(this.timer);
+      this.timer = 0;
+      const deck = this.current;
+      const standby = this.decks[1 - this.active];
+      standby.media.pause();
+      if (this.context && deck.gain) {
+        const now = this.context.currentTime;
+        const g = deck.gain.gain;
+        const cur = Math.max(.0001, g.value);
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(cur, now);
+        g.linearRampToValueAtTime(.0001, now + uiFadeSeconds);
+        this.pauseTimer = window.setTimeout(() => {
+          this.pauseTimer = 0;
+          if (generation === this.generation) {
+            deck.media.pause();
+            this.notify();
+          }
+        }, Math.round(uiFadeSeconds * 1000) + 15);
+      } else {
+        deck.media.pause();
+      }
       this.notify();
     } else {
       this.play();
@@ -135,17 +184,29 @@ export class Player extends EventTarget {
 
   private play() {
     this.beforePlay?.();
+    this.clearPauseTimer();
     const deck = this.current;
     if (!deck.media.getAttribute('src')) deck.media.src = trackUrl(this.track);
     this.error = false;
     this.blocked = false;
     const generation = ++this.generation;
     this.pending = true;
+    if (this.context && deck.gain) {
+      const now = this.context.currentTime;
+      deck.gain.gain.cancelScheduledValues(now);
+      deck.gain.gain.setValueAtTime(.0001, now);
+    }
     void deck.media.play().then(() => {
       if (generation === this.generation) {
         this.pending = false;
         this.blocked = false;
         this.error = false;
+        if (this.context && deck.gain) {
+          const now = this.context.currentTime;
+          deck.gain.gain.cancelScheduledValues(now);
+          deck.gain.gain.setValueAtTime(.0001, now);
+          deck.gain.gain.linearRampToValueAtTime(1, now + uiFadeSeconds);
+        }
         this.notify();
       }
     }).catch((err: unknown) => {
@@ -169,6 +230,7 @@ export class Player extends EventTarget {
 
   private change(station: Station, index: number, seconds: number, ended = false) {
     this.beforePlay?.();
+    this.clearPauseTimer();
     this.requestStation = station;
     const play = this.playing || ended || this.pending;
     const previous = this.current;
@@ -188,9 +250,11 @@ export class Player extends EventTarget {
     const next = this.decks[1 - this.active];
     next.media.src = trackUrl(playlist[station][index]);
     next.media.muted = this.muted && !this.context;
+    const fadeDur = Math.max(uiFadeSeconds, seconds);
     if (next.gain && this.context) {
-      next.gain.gain.cancelScheduledValues(this.context.currentTime);
-      next.gain.gain.value = seconds > 0 ? 0 : 1;
+      const now = this.context.currentTime;
+      next.gain.gain.cancelScheduledValues(now);
+      next.gain.gain.setValueAtTime(.0001, now);
     }
     this.pending = true;
     void next.media.play().then(() => {
@@ -202,15 +266,16 @@ export class Player extends EventTarget {
       this.index = index;
       this.active = 1 - this.active;
       const now = this.context?.currentTime ?? 0;
-      if (next.gain && previous.gain && seconds > 0) {
+      if (next.gain && previous.gain && this.context) {
         const outgoing = previous.gain.gain, incoming = next.gain.gain;
+        const outStart = Math.max(.0001, outgoing.value);
         outgoing.cancelScheduledValues(now);
         incoming.cancelScheduledValues(now);
-        outgoing.setValueAtTime(1, now);
-        incoming.setValueAtTime(0, now);
-        outgoing.linearRampToValueAtTime(0, now + seconds);
-        incoming.linearRampToValueAtTime(1, now + seconds);
-        this.timer = window.setTimeout(() => this.stopFade(), seconds * 1000);
+        outgoing.setValueAtTime(outStart, now);
+        incoming.setValueAtTime(.0001, now);
+        outgoing.linearRampToValueAtTime(.0001, now + fadeDur);
+        incoming.linearRampToValueAtTime(1, now + fadeDur);
+        this.timer = window.setTimeout(() => this.stopFade(), Math.round(fadeDur * 1000) + 30);
       } else {
         previous.media.pause();
       }

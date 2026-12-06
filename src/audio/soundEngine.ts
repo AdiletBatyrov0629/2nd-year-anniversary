@@ -1,39 +1,156 @@
-const voices = [138, 191, 293, 256, 363, 168, 482, 110];
+const blipNotes = [180, 215, 250, 232, 276, 196, 294, 168];
 
-const pitch: Record<string, number> = { catA: 400, catB: 360, boss: 315, rice: 470, octopus: 590, bird: 720, duck: 205, fish: 290, pinata: 570, sweet: 260, chocolate: 180, chocolateB: 190 };
+const SFX_KEYS = [
+  'coin-flip',
+  'tnt',
+  'meow',
+  'chest',
+  'boing',
+  'splash',
+  'firework',
+  'pop',
+  'ui-click',
+] as const;
+
+export type SfxKey = typeof SFX_KEYS[number];
+export type SoundKind = 'tap' | 'catch' | 'kick' | 'alert' | 'flip' | 'land' | 'party' | 'tnt' | 'firework';
+
+const COOLDOWN_MS: Record<SfxKey, number> = {
+  'ui-click': 65,
+  'pop': 65,
+  'meow': 110,
+  'boing': 110,
+  'splash': 110,
+  'chest': 110,
+  'coin-flip': 160,
+  'tnt': 160,
+  'firework': 160,
+};
+
+const CREATURE_RATE: Record<string, number> = {
+  catA: .95,
+  catB: 1.07,
+  rice: 1.22,
+  octopus: 1.10,
+  bird: 1.24,
+  duck: .86,
+  fish: 1.05,
+  boss: .94,
+  sweet: 1.08,
+  chocolate: .80,
+  chocolateB: .76,
+};
+
+const MASTER_LEVEL = .88;
+const MAX_PER_KEY = 2;
+const MAX_TOTAL_VOICES = 6;
+const STEAL_FADE_SEC = .025;
+const MUTE_FADE_SEC = .22;
+const BLIP_COOLDOWN_MS = 55;
+
+type ActiveVoice = {
+  key: SfxKey;
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  startedAt: number;
+  stopping: boolean;
+};
 
 export class SoundEngine {
   private context?: AudioContext;
   private master?: GainNode;
-  private noise?: AudioBuffer;
+  private compressor?: DynamicsCompressorNode;
+  private bgmBus?: GainNode;
+  private sfxBus?: GainNode;
+  private blipFilter?: BiquadFilterNode;
   private drone?: { output: GainNode; sources: OscillatorNode[] };
-  private nextCrackle = 0;
+
+  private readonly buffers = new Map<SfxKey, AudioBuffer>();
+  private readonly lastPlayed = new Map<SfxKey, number>();
+  private readonly voices: ActiveVoice[] = [];
+  private loadingStarted = false;
+  private lastBlip = 0;
 
   muted = false;
   get audioContext() { return this.context; }
+  get bgmInput() { return this.bgmBus; }
   get state(): AudioContextState | 'uninitialized' { return this.context?.state ?? 'uninitialized'; }
+  get loadedCount() { return this.buffers.size; }
+  get activeVoiceCount() { return this.voices.length; }
 
   unlock() {
     if (!this.context) {
-      const Audio = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Audio) return;
-      const ctx = this.context = new Audio();
-      this.master = ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : .52;
-      this.master.connect(ctx.destination);
-      this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-      const samples = this.noise.getChannelData(0);
-      for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+      const AudioCtor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtor) return;
+      const ctx = this.context = new AudioCtor();
+      const now = ctx.currentTime;
+
+      // Master bus: bgmBus + sfxBus -> DynamicsCompressor (soft limiter) -> master -> destination
+      const master = this.master = ctx.createGain();
+      master.gain.setValueAtTime(.0001, now);
+      master.gain.linearRampToValueAtTime(this.muted ? .0001 : MASTER_LEVEL, now + .18);
+      master.connect(ctx.destination);
+
+      const comp = this.compressor = ctx.createDynamicsCompressor();
+      comp.threshold.setValueAtTime(-12, now);
+      comp.knee.setValueAtTime(18, now);
+      comp.ratio.setValueAtTime(6, now);
+      comp.attack.setValueAtTime(.003, now);
+      comp.release.setValueAtTime(.15, now);
+      comp.connect(master);
+
+      const bgm = this.bgmBus = ctx.createGain();
+      bgm.gain.setValueAtTime(1, now);
+      bgm.connect(comp);
+
+      const sfx = this.sfxBus = ctx.createGain();
+      sfx.gain.setValueAtTime(.92, now);
+      sfx.connect(comp);
+
+      const blipFilter = this.blipFilter = ctx.createBiquadFilter();
+      blipFilter.type = 'lowpass';
+      blipFilter.frequency.setValueAtTime(850, now);
+      blipFilter.Q.setValueAtTime(.7, now);
+      blipFilter.connect(sfx);
     }
+
     if (this.context.state !== 'running') {
       void this.context.resume().catch(err => console.warn('[audio] resume failed', err));
+    }
+
+    if (!this.loadingStarted) {
+      this.loadingStarted = true;
+      this.preloadAll();
+    }
+  }
+
+  private preloadAll() {
+    const ctx = this.context;
+    if (!ctx) return;
+    for (const key of SFX_KEYS) {
+      const url = new URL(`./audio/sfx/${key}.mp3`, document.baseURI).href;
+      void fetch(url)
+        .then(res => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then(buf => ctx.decodeAudioData(buf))
+        .then(decoded => { this.buffers.set(key, decoded); })
+        .catch(err => console.warn(`[audio] failed to load sfx "${key}":`, err));
     }
   }
 
   toggle() {
     this.unlock();
     this.muted = !this.muted;
-    if (this.context && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : .52, this.context.currentTime, .04);
+    if (this.context && this.master) {
+      const now = this.context.currentTime;
+      const g = this.master.gain;
+      const current = Math.max(.0001, g.value);
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(current, now);
+      g.linearRampToValueAtTime(this.muted ? .0001 : MASTER_LEVEL, now + MUTE_FADE_SEC);
+    }
   }
 
   private ensureRunning() {
@@ -41,118 +158,181 @@ export class SoundEngine {
     else if (this.context.state !== 'running') void this.context.resume().catch(() => { });
   }
 
-  private tone(freq: number, duration: number, volume: number, type: OscillatorType = 'triangle', delay = 0, end = freq) {
-    this.ensureRunning();
-    if (!this.context || !this.master || this.muted) return;
-    const t = this.context.currentTime + delay;
-    const osc = this.context.createOscillator(), gain = this.context.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t);
-    osc.frequency.exponentialRampToValueAtTime(end, t + duration);
-    gain.gain.setValueAtTime(.0001, t);
-    gain.gain.exponentialRampToValueAtTime(volume, t + .008);
-    gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
-    osc.connect(gain).connect(this.master);
-    osc.start(t);
-    osc.stop(t + duration);
+  private stealVoice(voice: ActiveVoice) {
+    if (voice.stopping || !this.context) return;
+    voice.stopping = true;
+    const now = this.context.currentTime;
+    const g = voice.gain.gain;
+    const cur = Math.max(.0001, g.value);
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(cur, now);
+    g.linearRampToValueAtTime(.0001, now + STEAL_FADE_SEC);
+    try {
+      voice.source.stop(now + STEAL_FADE_SEC + .005);
+    } catch {
+      // already stopped
+    }
+    const idx = this.voices.indexOf(voice);
+    if (idx >= 0) this.voices.splice(idx, 1);
   }
 
-  private crackle(freq: number, volume: number, duration: number) {
+  private trigger(key: SfxKey, volume = .72, baseRate = 1) {
     this.ensureRunning();
-    if (!this.context || !this.master || !this.noise || this.muted) return;
-    const t = this.context.currentTime;
-    const source = this.context.createBufferSource(), filter = this.context.createBiquadFilter(), gain = this.context.createGain();
-    source.buffer = this.noise;
-    filter.type = 'bandpass';
-    filter.frequency.value = freq;
-    gain.gain.setValueAtTime(volume, t);
-    gain.gain.exponentialRampToValueAtTime(.0001, t + duration);
-    source.connect(filter).connect(gain).connect(this.master);
-    source.start(t, Math.random() * .7, duration);
+    const ctx = this.context;
+    if (!ctx || !this.sfxBus || this.muted) return;
+    const buffer = this.buffers.get(key);
+    if (!buffer) return;
+
+    // Anti-spam per-sound cooldown
+    const nowMs = performance.now();
+    const last = this.lastPlayed.get(key) ?? -Infinity;
+    if (nowMs - last < COOLDOWN_MS[key]) return;
+    this.lastPlayed.set(key, nowMs);
+
+    // Smooth voice stealing when per-key or global polyphony limit is reached
+    const sameKey = this.voices.filter(v => v.key === key && !v.stopping);
+    if (sameKey.length >= MAX_PER_KEY) this.stealVoice(sameKey[0]);
+    if (this.voices.length >= MAX_TOTAL_VOICES) this.stealVoice(this.voices[0]);
+
+    const now = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    // Natural pitch variation (0.95..1.06) and subtle volume variation (+/- 8%)
+    const rateJitter = .95 + Math.random() * .11;
+    const volJitter = .92 + Math.random() * .16;
+    source.playbackRate.setValueAtTime(Math.max(.55, Math.min(1.65, baseRate * rateJitter)), now);
+
+    const gain = ctx.createGain();
+    const peak = Math.min(1, Math.max(.02, volume * volJitter));
+    gain.gain.setValueAtTime(.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + .008);
+
+    source.connect(gain).connect(this.sfxBus);
+    const voice: ActiveVoice = { key, source, gain, startedAt: now, stopping: false };
+    this.voices.push(voice);
+
+    source.onended = () => {
+      const idx = this.voices.indexOf(voice);
+      if (idx >= 0) this.voices.splice(idx, 1);
+      gain.disconnect();
+    };
+    source.start(now);
   }
 
   blip(voice: number, index: number) {
-    const f = voices[voice % voices.length] * (1 + (index % 3) * .035);
-    this.tone(f, .045, .043, voice % 2 ? 'square' : 'triangle');
+    this.ensureRunning();
+    const ctx = this.context;
+    if (!ctx || !this.blipFilter || this.muted) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastBlip < BLIP_COOLDOWN_MS) return;
+    this.lastBlip = nowMs;
+
+    const now = ctx.currentTime;
+    const freq = blipNotes[voice % blipNotes.length] * (1 + (index % 3) * .028);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+
+    // Ultra-soft envelope: 6ms attack, 28ms release
+    gain.gain.setValueAtTime(.0001, now);
+    gain.gain.linearRampToValueAtTime(.032, now + .006);
+    gain.gain.exponentialRampToValueAtTime(.0001, now + .034);
+
+    osc.connect(gain).connect(this.blipFilter);
+    osc.onended = () => gain.disconnect();
+    osc.start(now);
+    osc.stop(now + .038);
   }
 
-  play(kind: 'tap' | 'catch' | 'kick' | 'alert' | 'flip' | 'land' | 'party') {
+  play(kind: SoundKind) {
     this.ensureRunning();
     switch (kind) {
-      case 'tap': this.tone(265, .09, .09, 'triangle', 0, 420); break;
-      case 'catch': [392, 493.88, 587.33, 784].forEach((f, i) => this.tone(f, .33, .11, 'triangle', i * .045)); break;
-      case 'kick': this.tone(660, .26, .12, 'square', 0, 63); this.crackle(950, .17, .10); break;
-      case 'alert': this.tone(73, .53, .15, 'sawtooth'); this.tone(77, .57, .09); break;
-      case 'flip':
-        this.tone(816, .51, .19, 'sine', 0, 541);
-        this.tone(1777, .32, .10, 'triangle', 0, 1353);
-        this.tone(2471, .29, .07, 'sine', .02, 1960);
-        this.crackle(3100, .26, .05); break;
-      case 'land': this.tone(104, .23, .21, 'sine', 0, 48); this.crackle(430, .24, .17); break;
-      case 'party': [262, 330, 392, 523, 659].forEach((f, i) => this.tone(f, .56, .105, 'triangle', i * .10)); break;
+      case 'tap': this.trigger('ui-click', .56, 1.0); break;
+      case 'catch': this.trigger('pop', .72, 1.14); break;
+      case 'kick': this.trigger('boing', .74, .96); break;
+      case 'alert': this.trigger('pop', .52, .74); break;
+      case 'flip': this.trigger('coin-flip', .86, 1.0); break;
+      case 'land': this.trigger('ui-click', .62, .64); break;
+      case 'party': this.trigger('firework', .78, 1.04); break;
+      case 'firework': this.trigger('firework', .72, 1.0); break;
+      case 'tnt': this.trigger('tnt', .80, 1.0); break;
     }
+  }
+
+  splash() {
+    this.trigger('splash', .68, 1.0);
+  }
+
+  wood() {
+    this.trigger('chest', .74, 1.0);
+  }
+
+  creature(id: string, action: 'tap' | 'grab' | 'land' | 'void' | 'respawn') {
+    this.ensureRunning();
+    if (action === 'void') { this.trigger('boing', .54, .74); return; }
+    if (action === 'respawn') { this.trigger('pop', .54, 1.18); return; }
+    if (action === 'land') {
+      if (id === 'fish') this.trigger('splash', .64, 1.02);
+      else this.trigger('pop', .42, .78);
+      return;
+    }
+    const baseRate = (CREATURE_RATE[id] ?? 1) * (action === 'grab' ? 1.07 : 1);
+    if (id === 'catA' || id === 'catB' || id === 'rice') {
+      this.trigger('meow', .68, baseRate);
+      return;
+    }
+    if (id === 'fish') {
+      this.trigger('splash', .56, baseRate);
+      return;
+    }
+    if (CREATURE_RATE[id]) {
+      this.trigger(action === 'grab' ? 'boing' : 'pop', .66, baseRate);
+      return;
+    }
+    if (action === 'tap') this.trigger('ui-click', .54, 1.0);
   }
 
   tension(on: boolean) {
     this.ensureRunning();
     const ctx = this.context;
-    if (!ctx || !this.master) return;
+    if (!ctx || !this.sfxBus) return;
     if (!on && this.drone) {
       const { output, sources } = this.drone;
-      output.gain.setTargetAtTime(.0001, ctx.currentTime, .15);
-      for (const source of sources) source.stop(ctx.currentTime + .75);
+      const now = ctx.currentTime;
+      const cur = Math.max(.0001, output.gain.value);
+      output.gain.cancelScheduledValues(now);
+      output.gain.setValueAtTime(cur, now);
+      output.gain.linearRampToValueAtTime(.0001, now + .35);
+      for (const source of sources) source.stop(now + .38);
       const last = sources.at(-1);
       if (last) last.onended = () => output.disconnect();
       this.drone = undefined;
     }
     if (!on || this.drone) return;
-    const filter = ctx.createBiquadFilter(), output = ctx.createGain(), reverb = ctx.createConvolver();
-    const impulse = ctx.createBuffer(1, Math.floor(ctx.sampleRate * .8), ctx.sampleRate);
-    const samples = impulse.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 3 * .09;
-    reverb.buffer = impulse;
-    filter.frequency.value = 145;
+
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    const output = ctx.createGain();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(125, now);
     filter.connect(output);
-    filter.connect(reverb).connect(output);
-    output.gain.setValueAtTime(.0001, ctx.currentTime);
-    output.gain.setTargetAtTime(.12, ctx.currentTime, .25);
-    output.connect(this.master);
-    const sources = [49, 50.25, 73.4].map(frequency => {
+    output.gain.setValueAtTime(.0001, now);
+    output.gain.linearRampToValueAtTime(.075, now + .32);
+    output.connect(this.sfxBus);
+
+    const sources = [55, 82.41].map((freq, idx) => {
       const osc = ctx.createOscillator();
-      osc.type = 'sawtooth'; osc.frequency.value = frequency; osc.connect(filter); osc.start();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.connect(filter);
+      osc.start(now);
       return osc;
     });
     this.drone = { output, sources };
   }
 
-  creature(id: string, action: 'tap' | 'grab' | 'land' | 'void' | 'respawn') {
-    this.ensureRunning();
-    if (action === 'void') { this.tone(785, .48, .080, 'sine', 0, 119); return; }
-    if (action === 'respawn') { this.tone(680, .21, .052, 'sine', 0, 1100); return; }
-
-    const f = pitch[id];
-    if (!f) { if (action === 'tap') this.play('tap'); return; }
-    if (action === 'land') {
-      this.tone(f * .6, .23, .14, 'sine', 0, Math.max(46, f * .16));
-      this.crackle(id === 'fish' ? 1180 : 590, .085, .13); return;
-    }
-    const lift = action === 'grab' ? 1.25 : 1;
-    if (id === 'pinata') this.crackle(1700, .19, .11);
-    if (id === 'bird') this.crackle(2150, .080, .055);
-    if (id === 'fish' || id === 'octopus') this.tone(f * 1.5 * lift, .12, .065, 'sine', .09, f * .83);
-    this.tone(f * lift, id === 'duck' ? .13 : .19, .11, id === 'duck' ? 'sawtooth' : 'triangle', 0, f * (id === 'rice' ? 1.65 : .63));
-  }
-
-  wood() {
-    this.ensureRunning();
-    this.crackle(460, .15, .12);
-    this.tone(95, .16, .11, 'triangle', 0, 69);
-  }
-
   update() {
-    const ctx = this.context;
-    if (!ctx || this.muted || ctx.state !== 'running' || ctx.currentTime < this.nextCrackle) return;
-    this.nextCrackle = ctx.currentTime + .25 + Math.random() * .85;
-    this.crackle(560 + Math.random() * 540, .025, .045 + Math.random() * .08);
+    // Procedural white-noise campfire crackle removed for a clean, hiss-free soundscape.
   }
 }

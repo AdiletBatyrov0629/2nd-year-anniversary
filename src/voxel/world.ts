@@ -244,7 +244,7 @@ export class World {
   onMotion?:(id:Anchor,event:MotionEvent)=>void;
   onDrop?:(id:Anchor,x:number,z:number)=>boolean;
   canGrab?:()=>boolean;
-  onFinaleSound?:(kind:'tap'|'catch'|'kick'|'alert'|'land'|'party')=>void;
+  onFinaleSound?:(kind:'tap'|'catch'|'kick'|'alert'|'land'|'party'|'tnt'|'firework')=>void;
 
   constructor(private readonly mount: HTMLElement) {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
@@ -500,12 +500,11 @@ export class World {
     for (const id of picnic) {if(!this.residents.has(id)) this.setPicnicSpot(id);this.reveal(id);}
     this.particles.burst(new Vector3(0,1,0),p.mint,28,true);
     this.finaleShow.start({
-      onRocket:()=>this.onFinaleSound?.('tap'),
+      onRocket:()=>this.onFinaleSound?.('firework'),
       onBurst:()=>this.onFinaleSound?.('catch'),
       onFuse:()=>this.onFinaleSound?.('alert'),
       onBoom:()=>{
-        this.onFinaleSound?.('land');
-        this.onFinaleSound?.('kick');
+        this.onFinaleSound?.('tnt');
         this.shake(.17,.22);
         this.celebrateHop();
       },

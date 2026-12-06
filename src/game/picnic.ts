@@ -20,13 +20,14 @@ export function createPicnic(root: HTMLElement) {
   const hud = new Hud(root, audio);
   const world = new World(hud.stage);
   const player = new Player();
-  const ensureAudio = () => { audio.unlock(); player.bind(audio.audioContext); };
+  const ensureAudio = () => { audio.unlock(); player.bind(audio.audioContext, audio.bgmInput); };
   player.setUnlock(ensureAudio);
   const music = new MiniPlayer(hud.music, player, tune);
   player.addEventListener('change', () => { world.party = player.station === 'radio' && player.playing; });
   (window as Window & { __audioDiag?: () => unknown }).__audioDiag = () => ({
     ctxState: audio.state, muted: audio.muted, playing: player.playing, blocked: player.blocked,
     error: player.error, track: player.track.file, time: player.currentTime, duration: player.duration,
+    sfxLoaded: audio.loadedCount, sfxActive: audio.activeVoiceCount,
   });
   const invaderClocks = new Map<Invader, number>();
   let spawnWaves = true, waveNumber = 0;
@@ -219,7 +220,7 @@ export function createPicnic(root: HTMLElement) {
   world.onMotion = (id, event) => {
     lastInput = world.time;
     if (event === 'void' && isInvader(id) && invaderClocks.has(id)) kick(id);
-    else if (event === 'splash') audio.creature('fish', 'land');
+    else if (event === 'splash') audio.splash();
     else audio.creature(id, event);
   };
   world.onDrop = (id, x, z) => {
