@@ -1,6 +1,6 @@
 import { story, snacks, type Snack } from '../content/story';
 import { getAnniversaryElapsed } from '../content/time';
-import { helpIcon, snackIcon, soundIcon } from './icons';
+import { heartIcon, helpIcon, snackIcon, soundIcon } from './icons';
 import { SoundEngine } from '../audio/soundEngine';
 
 const s = story;
@@ -46,7 +46,7 @@ export class Hud {
       '<footer><span class="expelled">' + s.count + ' <b>00</b></span><button data-ui="letter" hidden>' + s.finale.open + '</button></footer></div>' +
       '<dialog class="modal help"><h2>' + s.help + '</h2><ul>' + s.guide.map(([icon, copy]) => '<li><b>' + icon + '</b>' + copy + '</li>').join('') + '</ul><label class="waves"><input type="checkbox" checked> ' + s.spare.setting + '</label><button data-ui="close">' + s.close + '</button></dialog>' +
       '<dialog class="modal coin"><h2>' + s.coin.title + '</h2><div class="coin-view"></div><p data-coin-status aria-live="polite">' + s.coin.choose + '</p><div class="choices"><button data-side="heads">' + s.coin.heads + '</button><button data-side="tails">' + s.coin.tails + '</button></div><button class="lucky" data-lucky>✦ ' + s.coin.lucky + '</button><button data-accept hidden>' + s.coin.accept + '</button></dialog>' +
-      '<dialog class="modal letter"><div class="letter-date">' + s.date + ' / ' + s.time + '</div><h2>' + s.finale.title + '</h2>' + s.finale.letter.map(line => '<p>' + line + '</p>').join('') + '<button data-stay>' + s.finale.stay + '</button></dialog>';
+      '<dialog class="modal letter"><div class="letter-date">' + s.date + ' / ' + s.time + '</div><h2>' + s.finale.title + '</h2>' + s.finale.letter.map(line => '<p>' + line + '</p>').join('') + '<div class="letter-sign" aria-hidden="true"><span></span>' + heartIcon() + '<span></span></div><div class="letter-actions"><button data-stay>' + s.finale.stay + '</button></div></dialog>';
     const find = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
     this.stage = find('.stage'); this.marker = find('.marker'); this.sleep = find('.sleep'); this.gesture = find('.gesture');
     this.next = find('.next'); this.speaker = find('.speaker'); this.line = find('.line'); this.expelled = find('.expelled b');

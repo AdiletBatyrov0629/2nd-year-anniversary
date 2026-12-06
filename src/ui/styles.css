@@ -115,6 +115,11 @@
   .choices { display: flex; justify-content: center; gap: 9px; margin-bottom: 8px; }
   .choices button { flex: 1; }
   .letter-date { margin-bottom: 9px; color: #F4CC84; letter-spacing: .05em; font-size: 13px; }
+  .letter-sign { display: flex; align-items: center; gap: 12px; margin: 16px 0 14px; }
+  .letter-sign span { flex: 1; height: 2px; background: rgba(246, 140, 184, .35); }
+  .letter-heart { width: 28px; height: 28px; flex: none; filter: drop-shadow(0 0 8px rgba(246, 140, 184, .45)); animation: heart-beat 2.2s ease-in-out infinite; }
+  @keyframes heart-beat { 0%,100% { transform: scale(1); } 18% { transform: scale(1.13); } 32% { transform: scale(1); } 48% { transform: scale(1.08); } 65% { transform: scale(1); } }
+  .letter-actions { display: flex; justify-content: center; }
   .letter button { border-color: #E5A95C; color: #F4CC84; }
   .fallback { padding: 2rem; }
 
@@ -205,7 +210,7 @@
   }
 
   @media (prefers-reduced-motion:reduce) {
-    .music-short span.overflow, .playing .equalizer i, .music.blocked .music-capsule > .music-play { animation: none; }
+    .music-short span.overflow, .playing .equalizer i, .music.blocked .music-capsule > .music-play, .letter-heart { animation: none; }
     .music-short span { display: block; overflow: hidden; text-overflow: ellipsis; }
     button { transition: none; }
     button:active { transform: none; }
