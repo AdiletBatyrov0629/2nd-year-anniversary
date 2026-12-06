@@ -13,6 +13,7 @@ import { makeActor, type Actor } from './creatures';
 import { glow, shadows } from './glow';
 import { Particles } from './particles';
 import { Voxels } from './mesher';
+import { SkyBackdrop } from './sky';
 
 export const cast = Object.keys(anchors) as Anchor[];
 const targetY = -.45;
@@ -36,6 +37,7 @@ export class World {
   private readonly hot = new PointLight(p.gold,24,7,2);
   private readonly lights = [glow(p.gold,2.3,.40),glow(p.gold,1.65,.35),glow(p.gold,1.65,.35)];
   private readonly contacts = shadows(movable.length);
+  private readonly sky = new SkyBackdrop();
   private readonly terrain=buildIsland();
   readonly map=this.terrain.map;
   private readonly motions=new Map<Anchor,Motion>();
@@ -87,13 +89,14 @@ export class World {
     this.renderer.toneMapping=ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.06;
     this.renderer.domElement.tabIndex=-1;
-    this.renderer.domElement.setAttribute('aria-hidden','true');
+    this.renderer.domElement.setAttribute('role','img');
+    this.renderer.domElement.setAttribute('aria-label',story.title);
     mount.append(this.renderer.domElement);
-    this.scene.fog=new FogExp2(p.dusk,.031);
-    this.scene.add(new HemisphereLight('#D8CCF0','#4A3B4C',2.1));
-    const key=new DirectionalLight('#FFE7C4',1.85);
-    key.position.set(3,8,5);
-    this.scene.add(key, this.stage);
+    this.scene.fog=new FogExp2('#7A5E72',.017);
+    this.scene.add(new HemisphereLight('#F3DFD0','#5A455C',2.05));
+    const key=new DirectionalLight('#FFE4BE',1.9);
+    key.position.set(4,9,6);
+    this.scene.add(key, this.sky.group, this.stage);
     this.stage.add(this.terrain.island,this.particles.mesh,this.finale,this.flames,this.contacts);
     this.hot.position.set(0,1,0);
     this.stage.add(this.hot);
@@ -146,7 +149,7 @@ export class World {
     const span=Math.max(7.1,5.75/aspect);
     this.camera.left=-span*aspect; this.camera.right=span*aspect;
     this.camera.top=span; this.camera.bottom=-span;
-    this.camera.near=.1; this.camera.far=90;
+    this.camera.near=.1; this.camera.far=120;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width,height,false);
   }
@@ -158,7 +161,7 @@ export class World {
     const hits=this.pick.intersectObjects(this.pickables,true);
     for(const hit of hits) {
       if(!(hit.object instanceof Mesh) || hit.object.geometry.type!=='BufferGeometry') continue;
-      let object=hit.object;
+      let object:Object3D=hit.object;
       while(object.parent && !object.userData.actor) object=object.parent;
       const id=object.userData.actor as Anchor|undefined;
       if(id && object.visible) return id;
@@ -287,6 +290,7 @@ export class World {
     const dt=Math.min(.05,frame);
     this.time+=dt;
     const t=this.time;
+    this.sky.update(dt,t);
     this.averageMs+=(ms-this.averageMs)*.06;
     this.badFrames=this.averageMs>22 ? this.badFrames+dt : 0;
     if(this.badFrames>=2 && !this.low) {

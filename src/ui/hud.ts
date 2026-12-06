@@ -63,6 +63,7 @@ export class Hud {
     this.chocolateChoice();
     window.clearInterval(this.timer);
     this.speaker.textContent=name;
+    this.line.classList.toggle('em',name===s.author.world||name===s.idle||name===s.chest.name);
     this.line.textContent='';
     this.line.parentElement!.querySelector('.spoken')!.textContent=name+' — '+copy;
     this.next.hidden=!action;
